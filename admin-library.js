@@ -45,10 +45,19 @@ let campaignPauseBusy = false, pauseRequest = 0;
 let reviewRequest = 0;
 const prepareUpload = httpsCallable(getFunctions(app, config.region), 'prepare_ad_upload');
 const completeUpload = httpsCallable(getFunctions(app, config.region), 'complete_ad_upload');
-let uploadTask = null, previewUrl = null;
-let drafts = [], editor = null, editorRead = null, dirty = false, draftBusy = false, draftRequest = 0;
+const removeUpload = httpsCallable(getFunctions(app, config.region), 'remove_ad_asset');
+const fetchMediaLibrary = httpsCallable(getFunctions(app, config.region), 'get_media_library');
+const createMediaFolder = httpsCallable(getFunctions(app, config.region), 'create_media_folder_record');
+const moveMediaAsset = httpsCallable(getFunctions(app, config.region), 'move_media_asset_record');
+let uploadTask = null, previewUrl = null, localPreviewUrls = {};
+let workflowBusy = false, publishProgress = null;
+let pendingMedia = {};
+let drafts = [], mediaLibrary = {folders:[],assets:[]}, editor = null, editorRead = null, dirty = false, draftBusy = false, draftRequest = 0;
 let section = 'campaigns', selected = null, archiveMode = false;
 let remembered = {}, detailTab = 'Overview';
+// Display-only paging: all records are already loaded; this limits how many rows are drawn at once.
+const PAGE_SIZE = 25;
+let visibleCount = PAGE_SIZE;
 let emailLink = isSignInWithEmailLink(auth, window.location.href) ? window.location.href : '';
 const labels = { name:'Name', sponsor_id:'Sponsor', campaign_id:'Campaign', enabled:'Enabled', approved:'Approved',
   logo_url:'Logo link', placement:'Placement', exam:'Exam', module:'Module', start_at:'Starts (inclusive)', end_at:'Ends (exclusive)',
@@ -107,7 +116,7 @@ function clearLibrary() {
   campaignPauseBusy = false; ++pauseRequest;
   invalidateReview();
   clearMediaPreview();
-  catalog = null; selected = null; drafts = []; editor = null; editorRead = null; dirty = false; draftBusy = false; ++draftRequest;
+  catalog = null; selected = null; visibleCount = PAGE_SIZE; drafts = []; editor = null; editorRead = null; dirty = false; draftBusy = false; ++draftRequest;
   $('review-draft').disabled = false;
   $('editor-fields').replaceChildren(); $('draft-editor').hidden = true; $('browse-panel').hidden = false; $('draft-status').textContent = '';
   $('library').hidden = true; $('loading').hidden = true; $('auth-panel').hidden = false;
@@ -132,6 +141,7 @@ function validateLibrary(data) {
       if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 200 || row.id.includes('/') || seen.has(row.id)) throw Error('Invalid record');
       seen.add(row.id);
       if (row.archived != null && typeof row.archived !== 'boolean') throw Error('Invalid archive state');
+      if (row.approved_by_override != null && row.approved_by_override !== true) throw Error('Invalid approval flag');
       for (const key of fields[type]) {
         const value = row[key];
         if (value == null) continue;
@@ -218,8 +228,9 @@ function detail(row) {
   ++resumeRequest; resumePanel = null;
   ++publishedPreviewRequest;
   ++rollbackRequest; rollbackPanel = null;
-  $('details').replaceChildren(node('h2', row.name || row.id,'workspace-title'));
-  $('details').append(node('p',row.archived ? 'Archived · Cannot serve ads' : row.enabled ? 'Enabled' : 'Disabled','record-state'));
+  const state = row.archived ? 'Archived \u00b7 Cannot serve ads' : [typeof row.approved === 'boolean' ? (row.approved ? (row.approved_by_override ? 'Approved by override' : 'Approved') : 'Not approved') : null,
+    row.enabled ? 'Enabled' : 'Disabled'].filter(Boolean).join(' \u00b7 ');
+  $('details').replaceChildren(detailHeader(row.name || row.id,row.id,state,row.archived ? '' : row.enabled ? 'on' : row.approved === false ? 'wait' : ''));
   const groups = section === 'campaigns' ? [
     ['Overview',['name','sponsor_id','approved','enabled']],
     ['Schedule',['start_at','end_at','share_schedule']],
@@ -240,13 +251,14 @@ function detail(row) {
   button.setAttribute('aria-pressed',String(title === detailTab));
   button.onclick = () => { detailTab = title; panes.forEach((pane,i) => pane.hidden = i !== index); buttons.forEach((tab,i) => tab.setAttribute('aria-pressed',String(i === index))); };
   panes.push(list); buttons.push(button); nav.append(button);
-  if (index === 0) detailField(list,'Record ID',row.id);
   for (const key of keys) {
     const value = row[key];
     const field = node('div',undefined,'detail-field' + (['share_schedule','creative_overrides'].includes(key) ? ' wide' : ''));
     field.append(node('dt',labels[key]));
     const item = node('dd');
-    if (key.endsWith('_url') && value && safeUrl(value)) {
+    if (['sponsor_id','campaign_id'].includes(key) && value != null) {
+      item.append(document.createTextNode(name(key === 'sponsor_id' ? 'sponsors' : 'campaigns',value)),node('span','ID: ' + value,'field-id'));
+    } else if (key.endsWith('_url') && value && safeUrl(value)) {
       const link = node('a',value); link.href = value; link.target = '_blank'; link.rel = 'noopener noreferrer'; item.append(link);
     } else if (['share_schedule','creative_overrides'].includes(key)) {
       if (!value?.length) item.textContent = value == null ? 'Not set' : 'None';
@@ -323,7 +335,7 @@ function detail(row) {
     pause.onclick = () => pauseCampaign(row,pause); $('details').append(pause);
   }
   if (section === 'campaigns' && row.enabled === false && row.approved === true) {
-    const resume = node('button','Resume campaign','related'); resume.type = 'button';
+    const resume = node('button','Start delivery','related'); resume.type = 'button';
     resume.onclick = () => {
       if (resumeBusyTicket !== null || !user || !catalog || editor) return;
       if (resumePanel) resumePanel.remove();
@@ -337,7 +349,7 @@ function detail(row) {
     pause.onclick = () => pauseCreative(row,pause); $('details').append(pause);
   }
   if (section === 'creatives' && row.approved === false && row.enabled === false) {
-    const approve = node('button','Review creative approval','related'); approve.type = 'button';
+    const approve = node('button','Approve','related'); approve.type = 'button';
     approve.onclick = () => {
       if (!user || !catalog || editor || approvalBusyTicket !== null) return;
       if (approvalPanel) approvalPanel.remove();
@@ -347,7 +359,7 @@ function detail(row) {
     $('details').append(approve);
   }
   if (section === 'creatives' && row.approved === true && row.enabled === false) {
-    const activate = node('button','Review creative activation','related'); activate.type = 'button';
+    const activate = node('button','Start delivery','related'); activate.type = 'button';
     activate.onclick = () => {
       if (!user || !catalog || editor || activationBusyTicket !== null) return;
       if (activationPanel) activationPanel.remove();
@@ -357,7 +369,7 @@ function detail(row) {
     $('details').append(activate);
   }
   if (section === 'campaigns' && row.approved === false && row.enabled === false) {
-    const approve = node('button','Review campaign approval','related'); approve.type = 'button';
+    const approve = node('button','Approve','related'); approve.type = 'button';
     approve.onclick = () => {
       if (!user || !catalog || editor || campaignApprovalBusyTicket !== null) return;
       if (campaignApprovalPanel) campaignApprovalPanel.remove();
@@ -366,12 +378,37 @@ function detail(row) {
     };
     $('details').append(approve);
   }
-  if (section === 'creatives') $('details').append(node('p','Weights control creative rotation within the selected campaign, not the campaign\u2019s exposure share.','muted'));
+  if (section === 'creatives') $('details').append(node('p','Weights control creative rotation within the selected campaign, not the campaign\u2019s exposure share.','muted detail-note'));
+  arrangeDetailActions();
   recordActions(row,section === 'creatives' ? 'creative' : section === 'campaigns' ? 'campaign' : 'sponsor');
 }
+function detailHeader(title,id,status,tone) {
+  const head = node('div',undefined,'detail-head'), text = node('div');
+  text.append(node('h2',title,'workspace-title'),node('p',id,'record-id'));
+  head.append(text,node('span',status,'status-pill' + (tone ? ' ' + tone : '')));
+  return head;
+}
+// Gathers the panel's buttons into one row: everyday actions on the left, pausing on the right.
+function arrangeDetailActions() {
+  const details = $('details'), bar = node('div',undefined,'detail-actions');
+  const left = node('div',undefined,'action-group'), right = node('div',undefined,'action-group end');
+  for (const element of [...details.children]) {
+    if (element.matches('button.related')) (/^(Pause|Review sponsor pause)/.test(element.textContent) ? right : left).append(element);
+    else if (element.matches('div.related')) left.append(...element.children);
+    else if (element.matches('.detail-note')) right.append(element);
+  }
+  const first = left.querySelector('button');
+  if (first && /^(Edit as draft|Open draft)$/.test(first.textContent)) first.classList.add('primary');
+  if (left.children.length || right.children.length) { bar.append(left,right); details.append(bar); }
+}
+// Archive, restore and delete stay one click away, in a clearly labelled section.
+function moreActions(open) {
+  const box = node('details',undefined,'lifecycle-actions'); box.open = open;
+  box.append(node('summary','More actions: archive or delete')); return box;
+}
 function recordActions(row,kind) {
-  const area = node('div',undefined,'lifecycle-actions');
   const archived = row.archived === true;
+  const area = moreActions(archived);
   const archive = node('button',archived ? 'Restore from archive' : 'Archive ' + kind);
   archive.type = 'button'; archive.disabled = !archived && row.enabled !== false;
   const remove = node('button','Delete ' + kind,'danger'); remove.type = 'button'; remove.disabled = !archived;
@@ -384,7 +421,7 @@ function recordActions(row,kind) {
   if (!archived) area.append(node('p','Archive a paused record before deleting it.','muted'));
   $('details').append(area);
   if (archived) for (const button of $('details').querySelectorAll('button.related')) {
-    if (/^(Resume|Review .*activation|Review .*approval|Restore previous settings)/.test(button.textContent)) button.disabled = true;
+    if (/^(Approve|Start delivery|Review .*activation|Restore previous settings)/.test(button.textContent)) button.disabled = true;
   }
 }
 async function manageRecord(kind,id,operation,area) {
@@ -425,7 +462,53 @@ async function manageRecord(kind,id,operation,area) {
     if (active()) panel.replaceChildren(node('p',error?.message || 'This record cannot be changed yet. Check linked records and delivery status.'));
   }
 }
-async function approveCampaign(row,panel,confirmation = null,preparedTicket = null,acknowledged = false) {
+// The server's answer to "may this person approve this version?" Older servers send nothing.
+function approvalRule(value) {
+  if (value === undefined) return {status:'clear',blocked:false,override_allowed:false};
+  if (!value || !['clear','self','unknown'].includes(value.status) || typeof value.blocked !== 'boolean' ||
+      typeof value.override_allowed !== 'boolean') throw Error('Invalid approval rule');
+  return value;
+}
+// Approval checkbox and button, plus the admin override reason when the server allows one.
+function approvalControls(panel,rule,statement,buttonText,submit) {
+  if (rule.blocked && !rule.override_allowed) {
+    panel.append(node('p',rule.status === 'unknown' ?
+      'You can\u2019t approve this version because the record can\u2019t show who changed it. Republish it to start a complete record, or ask an admin to approve it with an override.' :
+      'You can\u2019t approve this version because you changed it. Ask a different admin or ads-team member to approve it.','approval-blocked'));
+    return;
+  }
+  const check = node('input'); check.type = 'checkbox';
+  const label = node('label'); label.append(check,document.createTextNode(statement));
+  let reason = null;
+  if (rule.override_allowed) {
+    const box = node('div',undefined,'override-box'), id = 'override-reason-' + (++controlNumber);
+    const title = node('label',rule.blocked ? 'Admin override reason (required)' : 'Admin override reason (optional in the test project)');
+    title.htmlFor = id;
+    reason = node('input'); reason.id = id; reason.maxLength = 500;
+    reason.placeholder = 'For example: no second reviewer is available before launch';
+    box.append(title,reason,node('p','10 to 500 characters. Saved with the approval and in the change history.','muted'));
+    panel.append(box);
+  }
+  const confirm = node('button',rule.blocked ? 'Approve with admin override' : buttonText); confirm.type = 'button'; confirm.disabled = true;
+  const ready = () => {
+    const text = reason ? reason.value.trim() : '';
+    confirm.disabled = !check.checked || (rule.blocked && text.length < 10) || (text.length > 0 && text.length < 10);
+    if (reason && !rule.blocked) confirm.textContent = text ? 'Approve with admin override' : buttonText;
+  };
+  check.onchange = ready; if (reason) reason.oninput = ready;
+  confirm.onclick = () => { if (!confirm.disabled) submit(reason && reason.value.trim() ? reason.value.trim() : null); };
+  panel.append(label,confirm);
+}
+// Show the server's own explanation when a confirmed approval is refused.
+function approvalRefusal(error,overrideReason) {
+  const code = error?.code || '';
+  if ((code.includes('failed-precondition') || code.includes('invalid-argument') ||
+       (overrideReason && code.includes('permission-denied'))) && typeof error.message === 'string' && error.message) {
+    return error.message.replace(/^Firebase: /,'').slice(0,600);
+  }
+  return null;
+}
+async function approveCampaign(row,panel,confirmation = null,preparedTicket = null,acknowledged = false,overrideReason = null) {
   if (!user || !catalog || editor || campaignApprovalBusyTicket !== null ||
       (confirmation && (!acknowledged || preparedTicket !== campaignApprovalRequest))) return;
   const run = generation, uid = user.uid, currentCatalog = catalog, ticket = ++campaignApprovalRequest;
@@ -436,14 +519,14 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
   status.setAttribute('role','status'); status.setAttribute('aria-live','polite'); panel.replaceChildren(status);
   try {
     const data = (await requestCampaignApproval({action:confirmation ? 'approve' : 'prepare',target_id:row.id,
-      ...(confirmation ? {confirmation} : {})})).data;
+      ...(confirmation ? {confirmation,...(overrideReason ? {override_reason:overrideReason} : {})} : {})})).data;
     if (!active()) return;
     if (confirmation) {
       if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== true || data.enabled !== false ||
           !/^[0-9a-f]{64}$/.test(data.history_id || '') || !/^[0-9a-f]{64}$/.test(data.settings_digest || '') ||
-          !Number.isFinite(Date.parse(data.approved_at))) throw Error('Invalid campaign approval receipt');
+          !Number.isFinite(Date.parse(data.approved_at)) || (data.override != null && typeof data.override !== 'boolean')) throw Error('Invalid campaign approval receipt');
       await load();
-      if (user?.uid === uid) notice('Campaign approved in the ' + config.projectLabel + '. Enabled remains No. Delivery requires separate activation and eligible allocation.');
+      if (user?.uid === uid) notice('Campaign approved in the ' + config.projectLabel + (data.override ? ' with an admin override' : '') + '. Enabled remains No. Delivery requires separate activation and eligible allocation.');
       return;
     }
     if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== false || data.enabled !== false ||
@@ -453,6 +536,7 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
     const campaign = validateLibrary({environment:config.environment,fetched_at:new Date().toISOString(),
       sponsors:[],campaigns:[data.campaign],creatives:[]}).campaigns[0];
     if (campaign.approved !== false || campaign.enabled !== false) throw Error('Invalid campaign flags');
+    const rule = approvalRule(data.approval_rule);
     panel.replaceChildren(node('h3','Review campaign approval'),node('p',
       'Only Approved changes from No to Yes. Enabled stays No. Review the exact sponsor, dates, platforms, targeting, exposure shares, and creative overrides. Nothing has been approved yet.'));
     const list = node('dl');
@@ -463,14 +547,12 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
       const warnings = node('ul'); for (const warning of data.warnings) warnings.append(node('li',warning)); panel.append(warnings);
     }
     panel.append(node('p','Approval does not enable delivery or reserve exposure. Publishing edits or restoring settings clears approval and disables the campaign. Confirmation rechecks the saved configuration.','muted'));
-    const check = node('input'); check.type = 'checkbox';
-    const label = node('label'); label.append(check,document.createTextNode(' I reviewed these campaign settings and approve this version.'));
-    const confirm = node('button','Confirm campaign approval'); confirm.type = 'button'; confirm.disabled = true;
-    check.onchange = () => { confirm.disabled = !check.checked; };
-    confirm.onclick = () => { if (check.checked) approveCampaign(row,panel,data.confirmation,ticket,true); };
-    panel.append(label,confirm);
+    approvalControls(panel,rule,' I reviewed these campaign settings and approve this version.','Confirm campaign approval',
+      reason => approveCampaign(row,panel,data.confirmation,ticket,true,reason));
   } catch (error) {
     if (!active()) return;
+    const refusal = confirmation && approvalRefusal(error,overrideReason);
+    if (refusal) { panel.replaceChildren(node('p',refusal,'approval-blocked')); return; }
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
       clearLibrary(); notice('Staff campaign approval access could not be confirmed. Sign in with an approved account.',true); return;
     }
@@ -553,7 +635,7 @@ async function activateCreative(row,panel,confirmation = null,preparedTicket = n
     if (activationBusyTicket === ticket) activationBusyTicket = null;
   }
 }
-async function approveCreative(row,panel,confirmation = null,preparedTicket = null,acknowledged = false) {
+async function approveCreative(row,panel,confirmation = null,preparedTicket = null,acknowledged = false,overrideReason = null) {
   if (!user || !catalog || editor || approvalBusyTicket !== null ||
       (confirmation && (!acknowledged || preparedTicket !== approvalRequest))) return;
   const run = generation, uid = user.uid, currentCatalog = catalog, ticket = ++approvalRequest;
@@ -564,14 +646,14 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
   status.setAttribute('role','status'); status.setAttribute('aria-live','polite'); panel.replaceChildren(status);
   try {
     const data = (await requestCreativeApproval({action:confirmation ? 'approve' : 'prepare',target_id:row.id,
-      ...(confirmation ? {confirmation} : {})})).data;
+      ...(confirmation ? {confirmation,...(overrideReason ? {override_reason:overrideReason} : {})} : {})})).data;
     if (!active()) return;
     if (confirmation) {
       if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== true || data.enabled !== false ||
           !/^[0-9a-f]{64}$/.test(data.history_id || '') || !/^[0-9a-f]{64}$/.test(data.content_digest || '') ||
-          !Number.isFinite(Date.parse(data.approved_at))) throw Error('Invalid approval receipt');
+          !Number.isFinite(Date.parse(data.approved_at)) || (data.override != null && typeof data.override !== 'boolean')) throw Error('Invalid approval receipt');
       await load();
-      if (user?.uid === uid) notice('Creative approved in the ' + config.projectLabel + '. Enabled remains No. It will not serve until separately activated.');
+      if (user?.uid === uid) notice('Creative approved in the ' + config.projectLabel + (data.override ? ' with an admin override' : '') + '. Enabled remains No. It will not serve until separately activated.');
       return;
     }
     if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== false || data.enabled !== false ||
@@ -580,6 +662,7 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
     const creative = validateLibrary({environment:config.environment,fetched_at:new Date().toISOString(),
       sponsors:[],campaigns:[],creatives:[data.creative]}).creatives[0];
     if (creative.approved !== false || creative.enabled !== false || !['image','video'].includes(creative.media_type)) throw Error('Invalid creative');
+    const rule = approvalRule(data.approval_rule);
     const slots = creative.media_type === 'image' ? {image:'image_url'} : {video:'video_url',poster:'video_poster_image_url'};
     if (!data.media || Object.keys(data.media).length !== Object.keys(slots).length || !Array.isArray(data.warnings) ||
         data.warnings.length > 500 || data.warnings.some(value => typeof value !== 'string' || value.length > 4000)) throw Error('Invalid media evidence');
@@ -610,14 +693,12 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
       panel.append(preview,previewStatus,stage);
     }
     panel.append(node('p','Private file versions were checked. Image appearance and video playback require your review. Publishing edits will clear approval and disable this creative.','muted'));
-    const check = node('input'); check.type = 'checkbox';
-    const label = node('label'); label.append(check,document.createTextNode(' I reviewed this content, destination, and saved media and approve this version.'));
-    const confirm = node('button','Confirm creative approval'); confirm.type = 'button'; confirm.disabled = true;
-    check.onchange = () => { confirm.disabled = !check.checked; };
-    confirm.onclick = () => { if (check.checked) approveCreative(row,panel,data.confirmation,ticket,true); };
-    panel.append(label,confirm);
+    approvalControls(panel,rule,' I reviewed this content, destination, and saved media and approve this version.','Confirm creative approval',
+      reason => approveCreative(row,panel,data.confirmation,ticket,true,reason));
   } catch (error) {
     if (!active()) return;
+    const refusal = confirmation && approvalRefusal(error,overrideReason);
+    if (refusal) { panel.replaceChildren(node('p',refusal,'approval-blocked')); return; }
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
       clearLibrary(); notice('Staff approval access could not be confirmed. Sign in with an approved account.',true); return;
     }
@@ -969,14 +1050,8 @@ async function createSponsor(confirming = false) {
         data.sponsor.name !== values.name || data.sponsor.logo_url !== values.logo_url ||
         !Array.isArray(data.warnings) || data.warnings.length > 10 || data.warnings.some(v => typeof v !== 'string' || v.length > 1000)) throw Error('Invalid sponsor summary');
     current.prepared = {fields:values,confirmation:data.confirmation,target_id:data.new_target_id};
-    const panel = $('sponsor-create-summary'); panel.replaceChildren(node('h3','Review new sponsor'),
-      node('p','Name: ' + values.name),node('p','Logo link: ' + values.logo_url),node('p','Enabled: No'),
-      node('p','This creates a sponsor in the ' + config.projectLabel + '. It creates no campaigns and grants no reporting access. Logo availability and appearance are not verified.'));
-    for (const warning of data.warnings) panel.append(node('p',warning));
-    const confirm = node('button','Confirm sponsor creation'); confirm.type = 'button';
-    confirm.onclick = () => { if (active() && current.prepared) createSponsor(true); };
-    panel.append(confirm); panel.hidden = false;
-    $('sponsor-create-status').textContent = 'Review ready. Nothing has been created.';
+    sponsorCreateLock(false);
+    await createSponsor(true);
   } catch (error) {
     if (!active()) return;
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
@@ -1127,38 +1202,71 @@ function updateCampaigns() {
   }
 }
 function matchesStatus(row) {
-  const status = archiveMode ? 'archived' : $('record-status').value;
-  return status === 'all' || status === 'archived' && row.archived === true || status === 'active' && row.archived !== true || status === 'approved' && row.approved === true || status === 'unapproved' && row.approved === false || status === 'enabled' && row.enabled === true || status === 'disabled' && row.enabled === false;
+  const status = $('record-status').value;
+  return status === 'all' || status === 'archived' && row.archived === true || status === 'active' && row.archived !== true || status === 'approved' && row.approved === true || status === 'unapproved' && row.approved === false || status === 'awaiting' && row.approved === false && row.enabled === false && row.archived !== true || status === 'enabled' && row.enabled === true || status === 'disabled' && row.enabled === false;
+}
+function showSummary(shown, total, label, extra) {
+  const summary = $('summary');
+  summary.replaceChildren('Showing ' + shown + ' of ' + total + ' ' + label + (extra ? ' \u00b7 ' + extra : ''));
+  if (shown >= total) return;
+  const more = node('button','Show more','link-button'); more.type = 'button';
+  more.onclick = () => {
+    visibleCount = shown + PAGE_SIZE; render();
+    $('records').children[shown]?.querySelector('button')?.focus();
+  };
+  summary.append(' \u00b7 ',more);
 }
 function renderTable(rows) {
   const columns = section === 'campaigns' ? ['Campaign','Approval','Enabled','Platforms','Exposure share','Ad creatives'] :
     section === 'creatives' ? ['Ad creative','Approval','Enabled','Platforms','Rotation weight'] :
     section === 'sponsors' ? ['Sponsor','Enabled','Campaigns'] : ['Draft','Type','Saved','Revision'];
-  const header = node('tr'); for (const title of columns) header.append(node('th',title));
+  const numeric = ['Ad creatives','Rotation weight','Campaigns','Revision'];
+  const header = node('tr'); for (const title of columns) header.append(node('th',title,numeric.includes(title) ? 'num' : undefined));
   $('record-head').replaceChildren(header); $('records').replaceChildren();
-  if (!rows.length) { const tr = node('tr'), td = node('td','No records match these filters.','empty'); td.colSpan = columns.length; tr.append(td); $('records').append(tr); return; }
-  for (const row of rows) {
+  if (!rows.length) { const tr = node('tr'), td = node('td','No records match these filters.','empty'); td.colSpan = columns.length; tr.append(td); $('records').append(tr); return 0; }
+  const shown = Math.min(rows.length, Math.max(visibleCount, rows.findIndex(row => row.id === selected) + 1));
+  for (const row of rows.slice(0, shown)) {
     const tr = node('tr',undefined,row.id === selected ? 'selected' : '');
     const td = node('td'), button = node('button',row.name || row.id,'name-button');
     button.setAttribute('aria-pressed',String(row.id === selected)); button.onclick = () => selectRecord(row.id); td.append(button);
     const parent = section === 'campaigns' ? name('sponsors',row.sponsor_id) : section === 'creatives' ? name('campaigns',row.campaign_id) : row.id;
-    td.append(node('small',parent));
+    td.append(node('small',parent,['sponsors','drafts'].includes(section) ? 'mono' : undefined));
     if (row.archived || section === 'drafts' && row.status === 'archived') td.append(node('small','Archived'));
     tr.append(td);
     const approval = value => { const cell = node('td'); cell.append(node('span',value === true ? 'Approved' : value === false ? 'Not approved' : 'Not set',value === true ? 'badge' : 'badge draft')); return cell; };
-    const enabled = value => node('td',value === true ? 'Yes' : value === false ? 'No' : 'Not set');
+    const enabled = value => { const cell = node('td'); cell.append(node('span',value === true ? 'Yes' : value === false ? 'No' : 'Not set',value === true ? 'state on' : 'state')); return cell; };
+    const platforms = list => { const cell = node('td'); if (!list?.length) cell.textContent = list ? 'None' : 'Not set'; for (const p of list || []) cell.append(node('span',p === 'ios' ? 'iOS' : 'Android','chip')); return cell; };
     if (section === 'campaigns') {
       const shares = [...new Set((row.share_schedule || []).map(entry => entry.percent == null ? 'Not set' : entry.percent + '%'))].join(', ') || 'Not set';
-      tr.append(approval(row.approved),enabled(row.enabled),node('td',display('platforms',row.platforms)),node('td',shares),node('td',String(catalog.creatives.filter(item => item.campaign_id === row.id).length)));
-    } else if (section === 'creatives') tr.append(approval(row.approved),enabled(row.enabled),node('td',display('platforms',row.platforms)),node('td',display('rotation_weight',row.rotation_weight)));
-    else if (section === 'sponsors') tr.append(enabled(row.enabled),node('td',String(catalog.campaigns.filter(item => item.sponsor_id === row.id).length)));
-    else tr.append(node('td',row.kind === 'creative' ? 'Creative draft' : 'Campaign draft'),node('td',localTime(row.updated_at)),node('td',String(row.revision)));
+      const shareCell = node('td'), percents = [...new Set((row.share_schedule || []).map(entry => entry.percent))];
+      if (percents.length === 1 && Number.isFinite(percents[0])) {
+        const bar = node('span',undefined,'share-bar'); bar.style.setProperty('--share',Math.max(0,Math.min(100,percents[0])) + '%');
+        shareCell.append(bar,node('span',percents[0] + '%'));
+      } else shareCell.textContent = shares;
+      tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),shareCell,node('td',String(catalog.creatives.filter(item => item.campaign_id === row.id).length),'num'));
+    } else if (section === 'creatives') tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),node('td',display('rotation_weight',row.rotation_weight),'num'));
+    else if (section === 'sponsors') tr.append(enabled(row.enabled),node('td',String(catalog.campaigns.filter(item => item.sponsor_id === row.id).length),'num'));
+    else tr.append(node('td',row.kind === 'creative' ? 'Creative draft' : 'Campaign draft'),node('td',localTime(row.updated_at)),node('td',String(row.revision),'num'));
     tr.onclick = event => { if (!event || event.target !== button) selectRecord(row.id); };
     $('records').append(tr);
   }
+  return shown;
 }
 function render() {
   if (!catalog || !user) return;
+  let archiveTabs = $('archive-section-tabs');
+  if (!archiveTabs) {
+    archiveTabs = node('nav',undefined,'tabs'); archiveTabs.id = 'archive-section-tabs';
+    archiveTabs.setAttribute('aria-label','Archive sections');
+    for (const [type,label] of [['sponsors','Sponsors'],['campaigns','Campaigns'],['creatives','Ad creatives'],['drafts','Drafts']]) {
+      const tab = node('button',label); tab.type = 'button'; tab.onclick = () => switchArchive(type); archiveTabs.append(tab);
+    }
+    const stats = document.querySelector('.stats'); stats?.parentNode?.insertBefore(archiveTabs,stats);
+  }
+  archiveTabs.hidden = !archiveMode;
+  $('tab-media').setAttribute('aria-pressed', String(section === 'media' && !archiveMode));
+  if (section === 'media') { renderMediaLibrary(); return; }
+  if (archiveMode) for (const tab of archiveTabs.children) tab.setAttribute('aria-pressed',String(tab.textContent === ({sponsors:'Sponsors',campaigns:'Campaigns',creatives:'Ad creatives',drafts:'Drafts'})[section]));
   const titles = {campaigns:'Campaigns',creatives:'Ad creatives',sponsors:'Sponsors',drafts:'Drafts'};
   $('browse-title').textContent = archiveMode ? 'Archive · ' + titles[section] : titles[section];
   $('browse-description').textContent = archiveMode ? 'Archived records are kept here separately from active work.' : section === 'drafts' ? 'Continue saved work without changing ad delivery.' : section === 'campaigns' ? 'Manage campaigns and the ads within them.' : section === 'creatives' ? 'Manage the ads within your campaigns.' : 'Inspect sponsor records and their campaigns.';
@@ -1169,25 +1277,70 @@ function render() {
   $('campaign-subtotal').textContent = catalog.campaigns.filter(row => row.enabled && !row.archived).length + ' enabled · ' + catalog.campaigns.filter(row => row.archived).length + ' archived';
   $('creative-subtotal').textContent = catalog.creatives.filter(row => row.enabled && row.approved && !row.archived).length + ' approved and enabled';
   $('draft-subtotal').textContent = 'Not served to users';
+  document.querySelectorAll('.stats .stat').forEach((card,index) => card.classList.toggle('current',!archiveMode && ['campaigns','creatives','drafts'][index] === section));
   $('guide-sponsor-status').textContent = catalog.sponsors.filter(row => row.enabled && !row.archived).length + ' enabled';
   $('guide-campaign-status').textContent = catalog.campaigns.filter(row => row.enabled && row.approved && !row.archived).length + ' active';
   $('guide-creative-status').textContent = catalog.creatives.filter(row => row.enabled && row.approved && !row.archived).length + ' active';
   $('record-status').disabled = archiveMode;
   $('tab-archive').setAttribute('aria-pressed',String(archiveMode));
-  $('tab-drafts').setAttribute('aria-pressed',String(section === 'drafts'));
+  $('tab-drafts').setAttribute('aria-pressed',String(section === 'drafts' && !archiveMode));
   $('sponsor-filter').disabled = section === 'drafts';
   if (section === 'drafts') { renderDrafts(); return; }
   const sponsor = $('sponsor-filter').value, campaign = $('campaign-filter').value;
   const campaignIds = new Set(catalog.campaigns.filter(row =>
     (sponsor === 'all' || row.sponsor_id === sponsor) && (campaign === 'all' || row.id === campaign)).map(row => row.id));
-  const rows = catalog[section].filter(row => !archiveMode || row.archived === true).filter(row => section === 'sponsors' ? sponsor === 'all' || row.id === sponsor :
+  const rows = catalog[section].filter(row => archiveMode ? row.archived === true : row.archived !== true).filter(row => section === 'sponsors' ? sponsor === 'all' || row.id === sponsor :
     section === 'campaigns' ? campaignIds.has(row.id) : campaignIds.has(row.campaign_id)).filter(matchesSearch).filter(matchesStatus);
   const currentRow = chooseRow(rows);
-  for (const type of Object.keys(fields)) $('tab-' + type).setAttribute('aria-pressed',String(section === type));
+  for (const type of Object.keys(fields)) $('tab-' + type).setAttribute('aria-pressed',String(section === type && !archiveMode));
   $('campaign-filter').disabled = section === 'sponsors';
-  $('summary').textContent = rows.length + ' ' + section + ' \u00b7 ' + catalog.sponsors.length + ' sponsors, ' + catalog.campaigns.length + ' campaigns, ' + catalog.creatives.length + ' creatives in this ' + config.catalogLabel;
-  renderTable(rows);
+  showSummary(renderTable(rows),rows.length,section,catalog.sponsors.length + ' sponsors, ' + catalog.campaigns.length + ' campaigns, ' + catalog.creatives.length + ' creatives in this ' + config.catalogLabel);
   if (currentRow) detail(currentRow); else $('details').replaceChildren(node('p','No records match these filters.','empty'));
+}
+function renderMediaLibrary() {
+  archiveMode = false;
+  document.querySelectorAll('.stats .stat.current').forEach(card => card.classList.remove('current'));
+  $('browse-title').textContent = 'Media library';
+  $('browse-description').textContent = 'Private creative files organized by sponsor and folder.';
+  $('library-search').placeholder = 'Search media by filename or ID';
+  $('library-search').value = $('library-search').value || '';
+  $('record-status').disabled = true; $('sponsor-filter').disabled = false; $('campaign-filter').disabled = true;
+  $('library-filters').hidden = false;
+  for (const type of ['campaigns','creatives','sponsors','drafts','archive','media']) if ($('tab-' + type)) $('tab-' + type).setAttribute('aria-pressed','false');
+  $('tab-media').setAttribute('aria-pressed','true');
+  $('record-head').innerHTML = '<tr><th>File</th><th>Type</th><th>Folder</th><th>Draft</th></tr>';
+  if (!mediaLibrary) {
+    $('records').replaceChildren();
+    $('details').replaceChildren();
+    $('summary').textContent = 'Media library unavailable. Click Refresh library to retry.';
+    return;
+  }
+  const query = $('library-search').value.trim().toLocaleLowerCase();
+  const folderName = id => mediaLibrary.folders.find(folder => folder.id === id)?.name || 'Unfiled';
+  const assets = mediaLibrary.assets.filter(asset => !query || [asset.name,asset.id,asset.content_type].some(value => String(value || '').toLocaleLowerCase().includes(query)));
+  $('records').replaceChildren();
+  for (const asset of assets) {
+    const tr = node('tr');
+    const folder = node('select'); folder.append(new Option('Unfiled',''));
+    for (const item of mediaLibrary.folders) folder.append(new Option(item.name + ' · ' + (catalog.sponsors.find(row => row.id === item.sponsor_id)?.name || item.sponsor_id), item.id));
+    folder.value = asset.folder_id || '';
+    const move = node('button','Move','secondary'); move.type = 'button';
+    move.onclick = async () => { move.disabled = true; try { await moveMediaAsset({asset_id:asset.id,folder_id:folder.value || null}); asset.folder_id = folder.value || null; renderMediaLibrary(); } catch { move.disabled = false; notice('The media file could not be moved. Refresh the library and try again.',true); } };
+    const folderCell = node('td'); folderCell.append(folder,move);
+    tr.append(node('td',asset.name || asset.id),node('td',asset.content_type || asset.slot),folderCell,node('td',asset.draft_id || '—')); $('records').append(tr);
+  }
+  $('summary').textContent = assets.length + ' files · ' + mediaLibrary.folders.length + ' folders';
+  $('details').replaceChildren();
+  const panel = node('section',undefined,'media-library-panel'); panel.append(node('h2','Sponsor folders'),node('p','Folders can contain nested subfolders. Existing files remain private until attached to a creative and published.','muted'));
+  const form = node('form',undefined,'folder-form');
+  const sponsor = node('select'); sponsor.append(new Option('Choose sponsor','')); for (const row of catalog.sponsors.filter(row => !row.archived)) sponsor.append(new Option(row.name || row.id,row.id));
+  const parent = node('select'); parent.append(new Option('Top-level folder',''));
+  const nameInput = node('input'); nameInput.placeholder = 'Folder name'; nameInput.maxLength = 120; nameInput.required = true;
+  sponsor.onchange = () => { parent.replaceChildren(new Option('Top-level folder','')); for (const folder of mediaLibrary.folders.filter(folder => folder.sponsor_id === sponsor.value)) parent.append(new Option(folder.name,folder.id)); };
+  const create = node('button','Create folder'); create.type = 'submit'; form.append(sponsor,nameInput,parent,create);
+  const status = node('p',undefined,'muted'); form.onsubmit = async event => { event.preventDefault(); if (!sponsor.value) { status.textContent = 'Choose a sponsor first.'; return; } create.disabled = true; status.textContent = 'Creating folder…'; try { const result = await createMediaFolder({name:nameInput.value.trim(),sponsor_id:sponsor.value,parent_id:parent.value || null}); mediaLibrary.folders.push(result.data.folder); nameInput.value = ''; sponsor.dispatchEvent(new Event('change')); status.textContent = 'Folder created.'; renderMediaLibrary(); } catch { status.textContent = 'Folder could not be created. Check your access and try again.'; } finally { create.disabled = false; } };
+  panel.append(form,status); const list = node('ul'); for (const folder of mediaLibrary.folders) { const li = node('li',folder.name + (folder.parent_id ? ' (subfolder)' : '') + ' · ' + (catalog.sponsors.find(row => row.id === folder.sponsor_id)?.name || folder.sponsor_id)); list.append(li); } panel.append(list); $('details').append(panel);
+  $('campaign-count').textContent = String(catalog.campaigns.length); $('creative-count').textContent = String(catalog.creatives.length); $('draft-count').textContent = String(drafts.length);
 }
 async function load() {
   if (!user) return;
@@ -1196,9 +1349,12 @@ async function load() {
   clearTimeout(timer); $('notice').hidden = true;
   try {
     appCheck ||= initializeAppCheck(app,{provider:new ReCaptchaEnterpriseProvider(config.siteKey),isTokenAutoRefreshEnabled:true});
-    const [response, draftResponse] = await Promise.all([fetchLibrary({}), fetchDrafts({draft_id:null})]);
+    const [response, draftResponse, mediaResponse] = await Promise.all([fetchLibrary({}), fetchDrafts({draft_id:null}), fetchMediaLibrary({}).catch(() => null)]);
     if (run !== generation || user?.uid !== uid) return;
     catalog = validateLibrary(response.data); drafts = validateDraftList(draftResponse.data);
+    const media = mediaResponse?.data;
+    mediaLibrary = media?.environment === config.environment && Array.isArray(media.folders) && Array.isArray(media.assets)
+      && media.folders.length <= 500 && media.assets.length <= 500 ? media : null;
     for (const row of catalog.sponsors) $('sponsor-filter').append(new Option(row.name || row.id,row.id));
     restoreSelection(); updateCampaigns(); render();
     $('library-filters').hidden = false; $('workspace-navigation').hidden = false;
@@ -1242,15 +1398,14 @@ function draftMetadata(draft) {
 function renderDrafts() {
   for (const type of Object.keys(fields)) $('tab-' + type).setAttribute('aria-pressed','false');
   $('campaign-filter').disabled = true;
-  const status = $('record-status').value;
+  const status = archiveMode ? 'archived' : ($('record-status').value === 'all' ? 'active' : $('record-status').value);
   const rows = drafts.filter(matchesSearch).filter(row => status === 'all' ||
     status === 'archived' && row.status === 'archived' || status === 'active' && row.status === 'draft');
   const currentDraft = chooseRow(rows);
-  $('summary').textContent = rows.length + ' drafts \u00b7 Drafts are shown separately from catalog filters and do not serve ads.';
-  renderTable(rows); $('details').replaceChildren();
+  showSummary(renderTable(rows),rows.length,'drafts','Drafts are shown separately from catalog filters and do not serve ads.'); $('details').replaceChildren();
   const draft = currentDraft;
   if (!draft) { $('details').append(node('p','No drafts match this search.','empty')); return; }
-  $('details').append(node('h2',draft.name));
+  $('details').append(detailHeader(draft.name,draft.id,draft.status === 'archived' ? 'Archived draft' : draft.kind === 'creative' ? 'Creative draft' : 'Campaign draft',''));
   const metadata = node('dl');
   for (const [title,value] of [['Saved',localTime(draft.updated_at)],['Revision',String(draft.revision)],
     ['Staff ID',draft.updated_by],['Draft ID',draft.id],['Status',draft.status === 'archived' ? 'Archived' : draft.target_id ? 'Draft of existing record: ' + draft.target_id : 'Draft for a new record']]) {
@@ -1261,7 +1416,8 @@ function renderDrafts() {
   button.disabled = draft.status === 'archived';
   button.onclick = () => readDraft(draft.id, button);
   $('details').append(button);
-  const area = node('div',undefined,'lifecycle-actions');
+  arrangeDetailActions();
+  const area = moreActions(draft.status === 'archived');
   const archive = node('button',draft.status === 'archived' ? 'Restore draft' : 'Archive draft');
   archive.onclick = () => manageRecord('draft',draft.id,draft.status === 'archived' ? 'restore' : 'archive',area);
   area.append(archive);
@@ -1375,9 +1531,16 @@ function editList(parent, key, values) {
   return () => rows.map(row => row.read());
 }
 function openEditor(draft) {
+  publishProgress = null;
   if (!catalog || !user) return;
+  pendingMedia = {};
   clearMediaPreview(); invalidateReview();
-  if (draft.id) { section = 'drafts'; selected = draft.id; remembered.drafts = draft.id; rememberSelection(); }
+  if (draft.id) {
+    section = 'drafts'; selected = draft.id; remembered.drafts = draft.id; rememberSelection();
+    for (const type of ['campaigns','creatives','sponsors','drafts','archive','media']) {
+      if ($('tab-' + type)) $('tab-' + type).setAttribute('aria-pressed',String(type === 'drafts'));
+    }
+  }
   ++draftRequest; editor = structuredClone(draft); dirty = false; draftBusy = false;
   if (editor.kind === 'creative') editor.fields.media_assets ||= {};
   $('draft-fields').disabled = false; $('save-draft').disabled = false; $('close-draft').disabled = false; $('review-draft').disabled = false;
@@ -1423,6 +1586,8 @@ function openEditor(draft) {
 function clearMediaPreview() {
   if (uploadTask) { uploadTask.abort(); uploadTask = null; }
   if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+  for (const url of Object.values(localPreviewUrls)) URL.revokeObjectURL(url);
+  localPreviewUrls = {};
 }
 function disclosure(title,subtitle,count) {
   const box = node('details',undefined,'disclosure wide');
@@ -1453,11 +1618,20 @@ function syncAdPreview() {
     text.textContent = value + (value && text.dataset.adCopy === 'cta_text' ? ' \u2192' : '');
     text.hidden = !value.trim();
   }
+  const format = copy.display_format === 'square' ? 'square' : 'fullscreen';
+  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('square-format', format === 'square');
+}
+function showLocalMedia(file, slot, player) {
+  if (localPreviewUrls[slot]) URL.revokeObjectURL(localPreviewUrls[slot]);
+  const url = URL.createObjectURL(file); localPreviewUrls[slot] = url; player.replaceChildren();
+  const media = node(slot === 'video' ? 'video' : 'img'); media.src = url;
+  if (slot === 'video') { media.muted = true; media.autoplay = true; media.loop = true; media.playsInline = true; }
+  media.alt = file.name; player.append(media);
 }
 function uploadControls() {
   const box = disclosure('Private draft media','Image, video and video cover','3 uploads');
   box.append(node('p',editor.id ? 'Upload a file, then save the draft to attach it. Existing uploaded files are kept; replacing an attachment does not delete files.' :
-    'Save this creative draft first to enable uploads.','field-help'));
+    'Choose your files now. Save draft will upload and attach them.','field-help'));
   const tabs = node('nav',undefined,'media-tabs'); tabs.setAttribute('aria-label','Private media slots');
   const zone = node('div',undefined,'draft-list'), slots = [], buttons = []; box.append(tabs);
   for (const [slot,title] of [['image','Creative image'],['video','Creative video'],['poster','Video cover image']]) {
@@ -1468,11 +1642,12 @@ function uploadControls() {
     buttons.push(tab); tabs.append(tab);
     const label = node('label',title); label.htmlFor = id;
     const file = node('input'); file.id = id; file.type = 'file'; file.accept = slot === 'video' ? 'video/mp4' : 'image/jpeg,image/png,image/webp';
-    file.disabled = !editor.id;
+    file.disabled = false;
     const help = node('p',slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB','field-help');
     const status = node('p',editor.fields.media_assets[slot] ? 'A private file is attached to this draft.' : 'No private file attached.','muted'); status.setAttribute('role','status');
     const progress = node('progress'); progress.max = 100; progress.value = 0; progress.hidden = true; progress.setAttribute('aria-label',title + ' upload progress');
     const preview = node('button','Preview saved file','secondary'); preview.type = 'button'; preview.hidden = !editor.fields.media_assets[slot];
+    const removeSaved = node('button','Remove saved file','danger'); removeSaved.type = 'button'; removeSaved.hidden = !editor.fields.media_assets[slot];
     const {screen,media:player} = adPreviewScreen();
     const phone = node('div',undefined,'phone-frame ad-preview-frame'); phone.append(screen);
     const controls = node('div',undefined,'upload-controls'), devices = node('div',undefined,'media-tabs');
@@ -1482,12 +1657,48 @@ function uploadControls() {
       button.onclick = () => { phone.className = 'phone-frame ad-preview-frame' + (device === 'Android' ? ' android' : ''); deviceButtons.forEach(other => other.setAttribute('aria-pressed',String(other === button))); };
       deviceButtons.push(button); devices.append(button);
     }
-    file.onchange = () => uploadMedia(slot,file,status,progress);
+    file.onchange = () => {
+      if (editor.id) return uploadMedia(slot,file,status,progress);
+      const selectedFile = file.files?.[0];
+      if (!selectedFile) return;
+      const maximum = (slot === 'video' ? 50 : 10) * 1024 * 1024;
+      const types = slot === 'video' ? ['video/mp4'] : ['image/jpeg','image/png','image/webp'];
+      if (!types.includes(selectedFile.type) || !selectedFile.size || selectedFile.size > maximum || selectedFile.name.length > 200) {
+        status.textContent = 'Choose a supported file within the displayed size limit.';
+        file.value = '';
+        return;
+      }
+      pendingMedia[slot] = selectedFile;
+      dirty = true;
+      status.textContent = selectedFile.name + ' selected. Save draft to upload and attach it.';
+      showLocalMedia(selectedFile,slot,player); syncAdPreview();
+    };
     preview.onclick = () => previewMedia(slot,preview,status,player);
-    controls.append(label,file,help,status,progress,preview,node('p','Preview frame','field-help'),devices,node('p','Draft text with saved media. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
+    removeSaved.onclick = () => removeSavedMedia(slot,removeSaved,preview,status,player);
+    controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with saved media. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
     wrap.append(controls,phone); zone.append(wrap);
   }
   box.append(zone); $('editor-fields').append(box); syncAdPreview();
+}
+async function removeSavedMedia(slot,removeButton,preview,status,player) {
+  const assetId = editor?.fields?.media_assets?.[slot];
+  if (!assetId || !editor?.id || draftBusy) return;
+  if (!window.confirm('Remove this saved file from the draft? This permanently deletes the private upload.')) return;
+  const current = editor, run = generation, uid = user?.uid;
+  const active = () => editor === current && generation === run && user?.uid === uid;
+  mediaLock(true); status.textContent = 'Removing saved file…';
+  try {
+    const response = await removeUpload({draft_id: current.id, slot, asset_id: assetId});
+    if (!active()) return;
+    const result = response.data;
+    if (result.environment !== config.environment || !result.draft?.id || result.draft.id !== current.id) throw Error('Invalid removal response');
+    editor = structuredClone(result.draft); editor.fields.media_assets ||= {}; dirty = false;
+    clearMediaPreview(); player.replaceChildren(); preview.hidden = true; removeButton.hidden = true;
+    status.textContent = 'Saved file removed. Save a new file only if you want to attach one.';
+    invalidateReview(); mediaLock(false);
+  } catch (error) {
+    if (active()) status.textContent = 'The saved file could not be removed. Refresh the draft and try again.';
+  } finally { if (active()) mediaLock(false); }
 }
 function mediaLock(busy) {
   draftBusy = busy; $('draft-fields').disabled = busy; $('save-draft').disabled = busy; $('close-draft').disabled = busy;
@@ -1502,6 +1713,7 @@ async function uploadMedia(slot,input,status,progress) {
   }
   const current = editor, run = generation, uid = user.uid;
   const active = () => editor === current && generation === run && user?.uid === uid;
+  let stage = 'Preparing the upload';
   mediaLock(true); status.textContent = 'Preparing private upload\u2026'; progress.hidden = false; progress.value = 0;
   try {
     const prepared = await prepareUpload({draft_id:current.id,slot,name:file.name,size:file.size,content_type:file.type});
@@ -1509,16 +1721,18 @@ async function uploadMedia(slot,input,status,progress) {
     const data = prepared.data, url = new URL(data.upload_url);
     if (data.environment !== config.environment || !data.asset?.id || data.asset.slot !== slot || url.protocol !== 'https:' || url.hostname !== 'storage.googleapis.com' || url.username || url.password) throw Error('Invalid upload response');
     status.textContent = 'Uploading ' + file.name + '\u2026';
+    stage = 'Sending the file to storage';
     await new Promise((resolve,reject) => {
       const request = new XMLHttpRequest(); uploadTask = request;
       request.open('PUT',url.href); request.setRequestHeader('Content-Type',file.type); request.timeout = 20 * 60 * 1000;
       request.upload.onprogress = event => { if (active() && event.lengthComputable) progress.value = Math.round(event.loaded / event.total * 100); };
-      request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(Error('Upload failed'));
+      request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(Error('Storage returned HTTP ' + request.status));
       request.onerror = request.ontimeout = request.onabort = () => reject(Error('Upload interrupted'));
       request.send(file);
     });
     uploadTask = null; if (!active()) return;
     status.textContent = 'Checking uploaded file\u2026';
+    stage = 'Checking the uploaded file';
     const completed = await completeUpload({asset_id:data.asset.id});
     if (!active()) return;
     const result = completed.data;
@@ -1526,12 +1740,16 @@ async function uploadMedia(slot,input,status,progress) {
     current.fields.media_assets[slot] = result.asset.id; dirty = true; invalidateReview();
     status.textContent = 'Upload checked. Click Save draft to attach this file, then reopen its preview.';
     progress.value = 100;
+    return true;
   } catch (error) {
     if (!active()) return;
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
       clearLibrary(); notice('Staff access could not be confirmed. Sign in with an approved account.',true); return;
     }
-    status.textContent = 'Upload did not finish or could not be validated. Your previous saved attachment is unchanged. Choose the file again to retry.';
+    const reason = error?.code || (/^(Storage returned HTTP \d+|Upload interrupted|Invalid completion|Invalid upload response)$/.test(error?.message) ? error.message : 'request failed');
+    const detail = error?.code === 'functions/invalid-argument' && typeof error.message === 'string'
+      ? ' ' + error.message.slice(0, 300) : '';
+    status.textContent = stage + ' failed (' + reason + ').' + detail + ' Your previous saved attachment is unchanged.';
   } finally {
     if (active()) { input.value = ''; mediaLock(false); }
   }
@@ -1776,40 +1994,99 @@ async function campaignPublish(confirmation = null, preparedTicket = null) {
     if (generation === run && user?.uid === uid && editor === current) { mediaLock(false); $('review-draft').disabled = false; }
   }
 }
-$('review-draft').onclick = async () => {
-  if (!editor || !user || draftBusy) return;
-  invalidateReview();
-  if (!editor.id || dirty) { $('draft-status').textContent = 'Save your draft changes before reviewing the saved revision.'; return; }
-  const current = editor, run = generation, uid = user.uid, ticket = reviewRequest;
-  const active = () => editor === current && generation === run && user?.uid === uid && ticket === reviewRequest;
-  mediaLock(true); $('review-draft').disabled = true; $('draft-status').textContent = 'Reviewing the saved draft and stored configuration\u2026';
-  try {
-    const response = await fetchReview({draft_id:current.id,expected_revision:current.revision});
-    if (!active()) return;
-    showReview(validateReview(response.data,current)); $('draft-status').textContent = 'Saved draft reviewed. No ad delivery changed.';
-  } catch (error) {
-    if (!active()) return;
-    if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
-      clearLibrary(); notice('Staff review access could not be confirmed. Sign in with an approved account.',true); return;
-    }
-    $('draft-status').textContent = error?.code?.includes('aborted') ?
-      'This draft changed in another page. Reload its saved version before reviewing.' :
-      'The review could not be completed. Check your connection or ask your administrator to check the stored catalog. No partial review or approval was issued.';
-  } finally {
-    if (generation === run && user?.uid === uid && editor === current) mediaLock(false);
-    if (generation === run) $('review-draft').disabled = false;
+// Publish paused: save, check, confirm, then publish with Approved: No and Enabled: No.
+// Approval and delivery are separate actions in the record's detail panel.
+async function publishEditor() {
+  if (workflowBusy || draftBusy || !editor || !user) return;
+  if (!$('draft-form').reportValidity()) return;
+  if (publishProgress?.uncertain) {
+    $('draft-status').textContent = 'The last change could not be confirmed. Refresh the library and check the record before publishing again.';
+    return;
   }
-};
+  if (publishProgress?.published && !dirty) {
+    $('draft-status').textContent = 'These settings are already published. Approve them from the record’s detail panel.';
+    return;
+  }
+  workflowBusy = true;
+  document.body.inert = true;
+  const uid = user.uid, run = generation;
+  let stage = 'Saving draft';
+  const active = () => user?.uid === uid && generation === run && editor;
+  const receipt = data => {
+    if (!active()) throw Error('Your session changed. Refresh the library to check the result.');
+    if (data?.environment !== config.environment) throw Error('The server returned an unexpected environment.');
+    return data;
+  };
+  const token = data => {
+    if (!/^[0-9a-f]{64}$/.test(data.confirmation || '')) throw Error('The server could not confirm these settings.');
+    return data.confirmation;
+  };
+  try {
+    if (!publishProgress || dirty) {
+      if (publishProgress?.published) throw Error('Settings were already published. Reopen the record to make further edits.');
+      const saved = await saveEditorDraft();
+      if (!saved || !active()) return;
+      publishProgress = {published:false, target:null, uncertain:false};
+    }
+    const current = editor;
+    const payload = {draft_id:current.id, expected_revision:current.revision};
+    const progress = publishProgress;
+    const create = current.kind === 'campaign' ? requestCampaignCreate : requestCreativeCreate;
+    const prepare = current.target_id ? (current.kind === 'campaign' ? prepareCampaignPublish : prepareCreativePublish) : create;
+    const publish = current.target_id ? (current.kind === 'campaign' ? publishCampaignDraft : publishCreativeDraft) : create;
+    // One server check: it validates the saved draft and issues the one-time confirmation code.
+    stage = 'Checking settings'; $('draft-status').textContent = stage + '…';
+    const prepared = receipt((await prepare(payload)).data);
+    const review = validateReview(prepared.review, current);
+    if (!review.checks_passed) {
+      $('draft-status').textContent = review.issues.filter(i => i.severity === 'error').map(i => i.message).join(' ');
+      return;
+    }
+    const target = current.target_id || prepared.new_target_id;
+    if (typeof target !== 'string' || !target.startsWith(current.kind + '-')) throw Error('Invalid record identifier.');
+    const values = current.fields;
+    const parent = current.kind === 'campaign'
+      ? catalog.sponsors.find(row => row.id === values.sponsor_id)
+      : catalog.campaigns.find(row => row.id === values.campaign_id);
+    const summary = [values.name, parent?.name || '',
+      'Starts: ' + display('start_at', values.start_at) + '\nEnds: ' + display('end_at', values.end_at),
+      'Targeting: ' + [values.exam || parent?.exam, values.module || parent?.module, ...(values.platforms || [])].filter(Boolean).join(', '),
+      'Publish these settings paused? The record will be Approved: No and Enabled: No until it is approved and delivery is started from its detail panel.',
+      ...review.issues.filter(i => i.severity === 'warning').map(i => i.message)].filter(Boolean).join('\n\n');
+    if (!window.confirm(summary)) { $('draft-status').textContent = 'Draft saved. Publishing cancelled.'; return; }
+    if (!active()) return;
+    stage = 'Publishing settings'; $('draft-status').textContent = stage + '…';
+    progress.uncertain = true;
+    const result = receipt((await publish({...payload, confirmation:token(prepared)})).data);
+    if (result.target_id !== target || result.draft_id !== current.id || result.revision !== current.revision ||
+        (current.target_id ? result.settings_published !== true : result.created !== true) ||
+        result.approved === true || result.enabled === true) throw Error('Publication could not be confirmed.');
+    progress.target = target; progress.published = true; progress.uncertain = false;
+    await load();
+    notice('Published paused. Approved: No. Enabled: No. Approve it from the record’s detail panel, then start delivery.');
+  } catch (error) {
+    if (active()) $('draft-status').textContent = stage + ' could not finish. ' +
+      (publishProgress?.published ? 'Settings are published. ' : '') +
+      (publishProgress?.uncertain ? 'Refresh the library and check the record before retrying; the last request may have completed.' :
+        String(error?.message || 'Try again.').replace(/^Firebase: /, '').slice(0, 600));
+  } finally {
+    document.body.inert = false; workflowBusy = false;
+  }
+}
+$('review-draft').onclick = () => publishEditor();
 
 function leaveEditor() {
   if (draftBusy || (dirty && !window.confirm('Discard unsaved draft changes and return to the library?'))) return false;
   clearMediaPreview(); invalidateReview();
   editor = null; editorRead = null; dirty = false; ++draftRequest;
+  pendingMedia = {};
   $('editor-fields').replaceChildren(); $('draft-editor').hidden = true; $('browse-panel').hidden = false; render(); return true;
 }
 $('draft-form').oninput = () => { dirty = true; invalidateReview(); syncAdPreview(); };
 $('draft-form').onchange = () => { dirty = true; invalidateReview(); };
 $('close-draft').onclick = leaveEditor;
+$('close-draft').textContent = 'Cancel';
+$('sponsor-create-close').textContent = 'Cancel';
 $('new-sponsor').onclick = openSponsorCreate;
 $('sponsor-create-form').onsubmit = event => { event.preventDefault(); createSponsor(); };
 $('sponsor-create-form').oninput = sponsorCreateInvalidate;
@@ -1827,10 +2104,11 @@ $('tab-drafts').onclick = () => switchSection('drafts');
 $('reload-draft').onclick = () => {
   if (editor?.id && !draftBusy && (!dirty || window.confirm('Discard your unsaved changes and load the latest saved version?'))) readDraft(editor.id,$('reload-draft'));
 };
-window.addEventListener('beforeunload',event => { if (dirty || draftBusy || campaignPauseBusy || creativePauseBusy || rollbackBusyTicket !== null) { event.preventDefault(); event.returnValue = ''; } });
-$('draft-form').onsubmit = async event => {
-  event.preventDefault(); if (!editor || !user || draftBusy) return;
+window.addEventListener('beforeunload',event => { if (workflowBusy || dirty || draftBusy || campaignPauseBusy || creativePauseBusy || rollbackBusyTicket !== null) { event.preventDefault(); event.returnValue = ''; } });
+async function saveEditorDraft() {
+  if (!editor || !user || draftBusy) return;
   const run = generation, uid = user.uid, current = editor;
+  let expectedEditor = current;
   let values;
   try { values = editorRead(); }
   catch { $('draft-status').textContent = 'Check the dates and field values before saving.'; return; }
@@ -1845,9 +2123,40 @@ $('draft-form').onsubmit = async event => {
     const saved = validDraft(response.data.draft,true);
     if (saved.kind !== current.kind || saved.target_id !== current.target_id || (current.id && saved.id !== current.id)) throw Error('Unexpected draft');
     drafts = [saved,...drafts.filter(row => row.id !== saved.id)].sort((a,b) => b.updated_at.localeCompare(a.updated_at));
-    openEditor(saved); $('draft-status').textContent = 'Draft saved. Served ads have not changed.';
+    const queuedMedia = pendingMedia;
+    openEditor(saved);
+    const savedEditor = editor; expectedEditor = editor;
+    pendingMedia = {...queuedMedia};
+    for (const [slot, file] of Object.entries(queuedMedia)) {
+      const uploaded = await uploadMedia(slot, {files:[file], value:''}, $('draft-status'), {hidden:true, value:0});
+      if (run !== generation || user?.uid !== uid || editor !== savedEditor) return;
+      if (!uploaded) {
+        $('draft-status').textContent += ' The draft was saved. Choose the file again to retry.';
+        return;
+      }
+      delete pendingMedia[slot];
+    }
+    if (Object.keys(queuedMedia).length) {
+      mediaLock(true);
+      let attached;
+      try {
+        attached = await persistDraft({draft_id:editor.id,expected_revision:editor.revision,
+          kind:editor.kind,target_id:editor.target_id,fields:editorRead()});
+      } catch {
+        if (editor === savedEditor) $('draft-status').textContent = 'Draft and uploads were created, but attachments could not be saved. Click Save draft to retry.';
+        return;
+      }
+      if (run !== generation || user?.uid !== uid || editor !== savedEditor) return;
+      if (attached.data?.environment !== config.environment) throw Error('Invalid draft response');
+      const finalDraft = validDraft(attached.data.draft,true);
+      drafts = [finalDraft,...drafts.filter(row => row.id !== finalDraft.id)];
+      if (finalDraft.id !== savedEditor.id || finalDraft.kind !== savedEditor.kind || finalDraft.target_id !== savedEditor.target_id) throw Error('Unexpected attachment response');
+      openEditor(finalDraft); expectedEditor = editor;
+    }
+    $('draft-status').textContent = 'Draft saved. Served ads have not changed.';
+    return editor;
   } catch (error) {
-    if (run !== generation || user?.uid !== uid || editor !== current) return;
+    if (run !== generation || user?.uid !== uid || editor !== expectedEditor) return;
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
       clearLibrary(); notice('Staff access could not be confirmed. Sign in with an approved account.',true); return;
     }
@@ -1861,6 +2170,13 @@ $('draft-form').onsubmit = async event => {
       draftBusy = false; $('draft-fields').disabled = false; $('save-draft').disabled = false; $('close-draft').disabled = false;
     }
   }
+}
+$('draft-form').onsubmit = async event => {
+  event.preventDefault();
+  if (workflowBusy || draftBusy) return;
+  workflowBusy = true; document.body.inert = true;
+  try { await saveEditorDraft(); }
+  finally { workflowBusy = false; document.body.inert = false; }
 };
 
 function resetLink() {
@@ -1870,7 +2186,8 @@ function resetLink() {
 }
 function handleUser(value) {
   ++generation; user = value; clearLibrary(); $('sign-out').hidden = !user;
-  $('account').textContent = user?.email ? 'Signed in: ' + user.email : 'Admin and ads-team access only';
+  $('account').textContent = user?.email || 'Admin and ads-team access only';
+  $('account').dataset.initial = user?.email ? user.email[0].toUpperCase() : '';
   if (emailLink) {
     $('email-submit').textContent = 'Confirm email and sign in'; $('email-retry').hidden = false;
     $('email-help').textContent = 'Enter the email address that received this link to finish signing in.';
@@ -1907,20 +2224,20 @@ $('sign-out').onclick = async () => {
   try { await signOut(auth); } catch { notice('Sign-out could not finish. Close this tab to end this session.',true); }
 };
 $('refresh').onclick = load;
-$('sponsor-filter').onchange = () => { if (!catalog) return; selected = null; updateCampaigns(); render(); };
-$('campaign-filter').onchange = () => { selected = null; render(); };
+$('sponsor-filter').onchange = () => { if (!catalog) return; selected = null; visibleCount = PAGE_SIZE; updateCampaigns(); render(); };
+$('campaign-filter').onchange = () => { selected = null; visibleCount = PAGE_SIZE; render(); };
 function switchSection(type) {
-  section = type; archiveMode = false; selected = null; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'all'; render();
+  section = type; archiveMode = false; selected = null; visibleCount = PAGE_SIZE; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'all'; render();
 }
-function switchArchive(type = section) {
-  section = type; archiveMode = true; selected = null; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'archived'; render();
+function switchArchive(type = section === 'media' ? 'campaigns' : section) {
+  section = type; archiveMode = true; selected = null; visibleCount = PAGE_SIZE; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'archived'; render();
 }
-for (const type of Object.keys(fields)) $('tab-' + type).onclick = () => archiveMode ? switchArchive(type) : switchSection(type);
+for (const type of Object.keys(fields)) $('tab-' + type).onclick = () => switchSection(type);
+$('tab-media').onclick = () => switchSection('media');
 $('tab-archive').onclick = () => switchArchive();
-$('library-search').oninput = () => { selected = null; render(); };
-$('record-status').onchange = () => { selected = null; render(); };
-$('search-form').onsubmit = event => { event.preventDefault(); selected = null; render(); };
-try {
-  await setPersistence(auth,browserSessionPersistence);
-  onAuthStateChanged(auth,handleUser); ready = true; authControls(false);
-} catch { clearLibrary(); notice('A secure sign-in session could not start. Check browser storage settings and reload.',true); }
+$('library-search').oninput = () => { selected = null; visibleCount = PAGE_SIZE; render(); };
+$('record-status').onchange = () => { selected = null; visibleCount = PAGE_SIZE; render(); };
+$('search-form').onsubmit = event => { event.preventDefault(); selected = null; visibleCount = PAGE_SIZE; render(); };
+try { await setPersistence(auth,browserSessionPersistence); }
+catch { notice('Session storage is unavailable; continuing with the browser default sign-in session.',true); }
+onAuthStateChanged(auth,handleUser); ready = true; authControls(false);
