@@ -291,8 +291,10 @@ function detail(row) {
   $('details').append(list);
   }
   if (section === 'campaigns' || section === 'creatives') {
-    const edit = node('button','Edit as draft'); edit.className = 'related';
-    edit.onclick = () => openEditor({kind:section === 'campaigns' ? 'campaign' : 'creative', target_id:row.id,
+    // Each record has at most one open draft: reopen it rather than starting a second one.
+    const openDraft = drafts.find(draft => draft.target_id === row.id && draft.status === 'draft');
+    const edit = node('button',openDraft ? 'Open draft' : 'Edit as draft'); edit.className = 'related';
+    edit.onclick = () => openDraft ? readDraft(openDraft.id,edit) : openEditor({kind:section === 'campaigns' ? 'campaign' : 'creative', target_id:row.id,
       fields:Object.fromEntries(fields[section].filter(key => !['approved','enabled'].includes(key)).map(key => [key,row[key]]))});
     $('details').append(edit);
   }
@@ -441,7 +443,7 @@ async function manageRecord(kind,id,operation,area) {
     confirm.type = 'button'; panel.append(confirm);
     confirm.onclick = async () => {
       if (!active() || confirm.disabled) return;
-      if (operation === 'delete' && !window.confirm('Permanently delete this archived ' + kind + '? This cannot be undone.')) return;
+      if (operation === 'delete' && !window.confirm(prepared.message || 'Permanently delete this archived ' + kind + '? This cannot be undone.')) return;
       confirm.disabled = true; panel.append(node('p','Updating record...'));
       try {
         const receipt = (await requestRecordManage({action:operation,kind,target_id:id,
@@ -455,7 +457,9 @@ async function manageRecord(kind,id,operation,area) {
         notice(kind + ' ' + (operation === 'delete' ? 'deleted' : operation === 'archive' ? 'archived' : 'restored') + '.');
       } catch (error) {
         if (active()) panel.append(node('p',error?.code?.includes('aborted') ?
-          'Record changed. Refresh and review again.' : 'Could not complete this action. Refresh the library and review linked records.'));
+          'Something changed since this review. Refresh and review again.' :
+          error?.code?.includes('failed-precondition') && error.message ? error.message :
+          'Could not complete this action. Refresh the library and review linked records.'));
       } finally { confirm.disabled = false; }
     };
   } catch (error) {
@@ -1243,7 +1247,11 @@ function renderTable(rows) {
         const bar = node('span',undefined,'share-bar'); bar.style.setProperty('--share',Math.max(0,Math.min(100,percents[0])) + '%');
         shareCell.append(bar,node('span',percents[0] + '%'));
       } else shareCell.textContent = shares;
-      tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),shareCell,node('td',String(catalog.creatives.filter(item => item.campaign_id === row.id).length),'num'));
+      // Count matches "View creatives" (active only); archived creatives are shown separately.
+      const linked = catalog.creatives.filter(item => item.campaign_id === row.id), archivedCount = linked.filter(item => item.archived === true).length;
+      const countCell = node('td',String(linked.length - archivedCount),'num');
+      if (archivedCount) countCell.append(node('small',' +' + archivedCount + ' archived'));
+      tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),shareCell,countCell);
     } else if (section === 'creatives') tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),node('td',display('rotation_weight',row.rotation_weight),'num'));
     else if (section === 'sponsors') tr.append(enabled(row.enabled),node('td',String(catalog.campaigns.filter(item => item.sponsor_id === row.id).length),'num'));
     else tr.append(node('td',row.kind === 'creative' ? 'Creative draft' : 'Campaign draft'),node('td',localTime(row.updated_at)),node('td',String(row.revision),'num'));
