@@ -52,6 +52,7 @@ const moveMediaAsset = httpsCallable(getFunctions(app, config.region), 'move_med
 let uploadTask = null, previewUrl = null, localPreviewUrls = {};
 let workflowBusy = false, publishProgress = null;
 let pendingMedia = {};
+let savedMedia = {}; // the files attached to the draft as last saved on the server
 let drafts = [], mediaLibrary = {folders:[],assets:[]}, editor = null, editorRead = null, dirty = false, draftBusy = false, draftRequest = 0;
 let section = 'campaigns', selected = null, archiveMode = false;
 let remembered = {}, detailTab = 'Overview';
@@ -62,8 +63,8 @@ let emailLink = isSignInWithEmailLink(auth, window.location.href) ? window.locat
 const labels = { name:'Name', sponsor_id:'Sponsor', campaign_id:'Campaign', enabled:'Enabled', approved:'Approved',
   logo_url:'Logo', logo_on_white:'Logo background card', logo_background:'Logo background colour', placement:'Placement', exam:'Exam', module:'Module', start_at:'Starts (inclusive)', end_at:'Ends (exclusive)',
   platforms:'Platforms', exclusive:'Exclusive booking', share_schedule:'Campaign exposure share schedule',
-  creative_overrides:'Exam/module creative overrides', rotation_weight:'Creative rotation weight', eyebrow_text:'Eyebrow text',
-  headline:'Headline', body_text:'Body text', cta_text:'Button text', click_url:'Destination link', disclaimer_text:'Disclosure',
+  creative_overrides:'Exam/module creative overrides', rotation_weight:'Creative rotation weight', eyebrow_text:'Eyebrow text (optional)',
+  headline:'Headline (optional)', body_text:'Body text', cta_text:'Button text', click_url:'Destination link', disclaimer_text:'Disclosure (optional)',
   media_type:'Media type', image_url:'Image link', video_url:'Video link', video_poster_image_url:'Video poster link',
   display_format:'Display format', video_muted_by_default:'Video muted by default',
   button_color:'Button colour', warning_title:'Boxed warning title', warning_text:'Boxed warning text',
@@ -1758,6 +1759,7 @@ function openEditor(draft) {
   }
   ++draftRequest; editor = structuredClone(draft); dirty = false; draftBusy = false;
   if (editor.kind === 'creative') editor.fields.media_assets ||= {};
+  savedMedia = {...(editor.fields.media_assets || {})};
   $('draft-fields').disabled = false; $('save-draft').disabled = false; $('close-draft').disabled = false; $('review-draft').disabled = false;
   $('draft-editor').hidden = false; $('browse-panel').hidden = true; $('reload-draft').hidden = true;
   $('draft-status').textContent = '';
@@ -1918,12 +1920,22 @@ function syncAdPreview() {
   const fullscreen = copy.display_format === 'fullscreen';
   for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('fullscreen-format', fullscreen);
 }
-function showLocalMedia(file, slot, player) {
+// Square ads show every picture and video as a fixed square; anything else is cropped to fit.
+function squareNote(media, status) {
+  if (!status) return;
+  const check = () => {
+    const w = media.naturalWidth || media.videoWidth, h = media.naturalHeight || media.videoHeight;
+    if (w && h && Math.abs(w - h) / Math.max(w, h) > 0.02 && !status.textContent.includes('not square'))
+      status.textContent += ' This file is not square (' + w + ' × ' + h + '), so square ads crop its edges. 1080 × 1080 is recommended.';
+  };
+  media.addEventListener(media.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', check, {once:true});
+}
+function showLocalMedia(file, slot, player, status) {
   if (localPreviewUrls[slot]) URL.revokeObjectURL(localPreviewUrls[slot]);
   const url = URL.createObjectURL(file); localPreviewUrls[slot] = url; player.replaceChildren();
   const media = node(slot === 'video' ? 'video' : 'img'); media.src = url;
   if (slot === 'video') { media.muted = true; media.autoplay = true; media.loop = true; media.playsInline = true; }
-  media.alt = file.name; player.append(media);
+  media.alt = file.name; squareNote(media, status); player.append(media);
 }
 const MEDIA_SLOTS = {image:'image_url', video:'video_url', poster:'video_poster_image_url'};
 // The creative's current published file for a slot (the live record first, then the draft's copy).
@@ -1952,12 +1964,12 @@ function uploadControls(box) {
     const label = node('label',title); label.htmlFor = id;
     const file = node('input'); file.id = id; file.type = 'file'; file.accept = slot === 'video' ? 'video/mp4' : 'image/jpeg,image/png,image/webp';
     file.disabled = false;
-    const help = node('p',slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB','field-help');
+    const help = node('p',(slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB') + ' \u00b7 square ads: 1080 \u00d7 1080 recommended','field-help');
     const status = node('p',mediaSource(slot),'muted'); status.setAttribute('role','status');
     const progress = node('progress'); progress.max = 100; progress.value = 0; progress.hidden = true; progress.setAttribute('aria-label',title + ' upload progress');
     const preview = node('button','Show in preview','secondary'); preview.type = 'button';
     preview.hidden = !editor.fields.media_assets[slot] && !(editor.target_id && publishedLink(slot));
-    const removeSaved = node('button','Remove saved file','danger'); removeSaved.type = 'button'; removeSaved.hidden = !editor.fields.media_assets[slot];
+    const removeSaved = node('button','Remove file','danger'); removeSaved.type = 'button'; removeSaved.hidden = !editor.fields.media_assets[slot];
     const {screen,media:player} = adPreviewScreen();
     const phone = node('div',undefined,'phone-frame ad-preview-frame'); phone.append(screen);
     const controls = node('div',undefined,'upload-controls'), devices = node('div',undefined,'media-tabs');
@@ -1968,7 +1980,12 @@ function uploadControls(box) {
       deviceButtons.push(button); devices.append(button);
     }
     file.onchange = () => {
-      if (editor.id) return uploadMedia(slot,file,status,progress);
+      if (editor.id) {
+        const chosen = file.files?.[0];
+        return uploadMedia(slot,file,status,progress).then(ok => {
+          if (ok && chosen) { removeSaved.hidden = false; showLocalMedia(chosen,slot,player,status); }
+        });
+      }
       const selectedFile = file.files?.[0];
       if (!selectedFile) return;
       const maximum = (slot === 'video' ? 50 : 10) * 1024 * 1024;
@@ -1981,11 +1998,11 @@ function uploadControls(box) {
       pendingMedia[slot] = selectedFile;
       dirty = true;
       status.textContent = selectedFile.name + ' selected. Save draft to upload and attach it.';
-      showLocalMedia(selectedFile,slot,player); syncAdPreview();
+      showLocalMedia(selectedFile,slot,player,status); syncAdPreview(); removeSaved.hidden = false;
     };
     preview.onclick = () => editor.fields.media_assets[slot] ? previewMedia(slot,preview,status,player) : publishedDraftPreview(slot,preview,status,player);
     wrap.autoPreview = () => { if (!preview.hidden && !player.children.length && !dirty && !draftBusy) preview.click(); };
-    removeSaved.onclick = () => removeSavedMedia(slot,removeSaved,preview,status,player);
+    removeSaved.onclick = () => removeMediaFile(slot,removeSaved,preview,status,player,file);
     controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with the current file. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
     wrap.append(controls,phone); zone.append(wrap);
   }
@@ -2014,6 +2031,34 @@ async function publishedDraftPreview(slot,button,status,player) {
     if (active()) status.textContent = 'The published file could not be shown' + (error?.code ? ' (' + String(error.code).replace(/^functions\//,'') + ')' : '') + '. ' + mediaSource(slot);
   } finally { if (active()) button.disabled = false; }
 }
+// Remove the file in a media slot, whatever state it's in: only chosen, uploaded but not saved, or saved.
+function removeMediaFile(slot,removeButton,preview,status,player,input) {
+  if (!editor || draftBusy) return;
+  const clearShown = () => {
+    if (localPreviewUrls[slot]) { URL.revokeObjectURL(localPreviewUrls[slot]); delete localPreviewUrls[slot]; }
+    player.replaceChildren(); if (input) input.value = '';
+    preview.hidden = !editor.fields.media_assets?.[slot] && !(editor.target_id && publishedLink(slot));
+    syncAdPreview();
+  };
+  if (pendingMedia[slot]) {
+    delete pendingMedia[slot]; clearShown();
+    removeButton.hidden = !editor.fields.media_assets?.[slot];
+    status.textContent = 'File removed. ' + mediaSource(slot);
+    return;
+  }
+  const assetId = editor.fields.media_assets?.[slot];
+  if (!assetId) { clearShown(); removeButton.hidden = true; return; }
+  if (savedMedia[slot] !== assetId) {
+    // Uploaded in this session but not saved to the draft yet: drop it here; the saved draft is unchanged.
+    if (savedMedia[slot]) editor.fields.media_assets[slot] = savedMedia[slot]; else delete editor.fields.media_assets[slot];
+    dirty = true; invalidateReview(); clearShown();
+    removeButton.hidden = !editor.fields.media_assets[slot];
+    status.textContent = savedMedia[slot] ? 'New upload removed. The previously saved file is still attached; tap Remove file again to remove it too.'
+      : 'Upload removed. ' + mediaSource(slot);
+    return;
+  }
+  return removeSavedMedia(slot,removeButton,preview,status,player);
+}
 async function removeSavedMedia(slot,removeButton,preview,status,player) {
   const assetId = editor?.fields?.media_assets?.[slot];
   if (!assetId || !editor?.id || draftBusy) return;
@@ -2026,13 +2071,14 @@ async function removeSavedMedia(slot,removeButton,preview,status,player) {
     if (!active()) return;
     const result = response.data;
     if (result.environment !== config.environment || !result.draft?.id || result.draft.id !== current.id) throw Error('Invalid removal response');
-    editor = structuredClone(result.draft); editor.fields.media_assets ||= {}; dirty = false;
+    editor = structuredClone(result.draft); editor.fields.media_assets ||= {}; dirty = false; savedMedia = {...editor.fields.media_assets};
     clearMediaPreview(); player.replaceChildren(); removeButton.hidden = true;
     preview.hidden = !(editor.target_id && publishedLink(slot));
     status.textContent = 'Uploaded file removed. ' + mediaSource(slot);
     invalidateReview(); mediaLock(false);
   } catch (error) {
-    if (active()) status.textContent = 'The saved file could not be removed. Refresh the draft and try again.';
+    if (active()) status.textContent = 'The saved file could not be removed' +
+      (error?.message ? ': ' + String(error.message).replace(/^Firebase: /,'').slice(0,300) : '.') + ' Refresh the draft and try again.';
   } finally { if (active()) mediaLock(false); }
 }
 function mediaLock(busy) {
@@ -2112,7 +2158,7 @@ async function previewMedia(slot,button,status,player) {
     const element = node(slot === 'video' ? 'video' : 'img'); element.src = previewUrl;
     element.dataset.draftPreview = '';
     if (slot === 'video') { element.controls = true; element.muted = true; element.playsInline = true; } else element.alt = 'Private creative preview';
-    player.replaceChildren(element); status.textContent = 'Private preview loaded. This does not serve an ad or record an impression.';
+    player.replaceChildren(element); status.textContent = 'Private preview loaded. This does not serve an ad or record an impression.'; squareNote(element, status);
   } catch (error) {
     if (active()) status.textContent = 'Preview could not load (' + (error?.status ? 'server answered ' + error.status :
       error?.message === 'Invalid media' ? 'unsupported file' : 'the preview service could not be reached') + '). Refresh the library and try again.';
