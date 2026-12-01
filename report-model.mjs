@@ -6,14 +6,14 @@ export function dateRange(days, now = new Date()) {
   return { start_date: start.toISOString().slice(0, 10), end_date: end };
 }
 
-export function validateReport(data, request) {
-  if (!data || data.environment !== 'test' || data.timezone !== 'UTC' ||
+export function validateReport(data, request, environment = 'test') {
+  if (!['test', 'production'].includes(environment) || !data || data.environment !== environment || data.timezone !== 'UTC' ||
       data.start_date !== request.start_date || data.end_date !== request.end_date ||
       data.platform !== request.platform || !Array.isArray(data.rows) ||
       data.rows.length > 200 || typeof data.fetched_at !== 'string' ||
       Number.isNaN(Date.parse(data.fetched_at))) throw new Error('Unreadable report.');
   // Older deployed responses can omit scope during the backend-first rollout.
-  const scope = data.scope === undefined ? { type: 'all' } : data.scope;
+  const scope = data.scope === undefined && environment === 'test' ? { type: 'all' } : data.scope;
   if (!scope || !['all', 'sponsor'].includes(scope.type) ||
       (scope.type === 'sponsor' && (typeof scope.name !== 'string' ||
        !scope.name.trim() || scope.name.length > 160))) throw new Error('Unreadable report scope.');
@@ -28,20 +28,24 @@ export function validateReport(data, request) {
     const key = JSON.stringify([row.campaign_id, row.creative_id, row.platform]);
     if (seen.has(key)) throw new Error('Repeated summary in report.');
     seen.add(key);
-    for (const key of ['displays', 'clicks', 'continues']) {
-      if (!Number.isSafeInteger(row[key]) || row[key] < 0) throw new Error('Unreadable report.');
+    // Safety-information taps are newer; older reports leave them out (counted as 0).
+    const safetyClicks = row.safety_clicks ?? 0;
+    for (const value of [row.displays, row.clicks, row.continues, safetyClicks]) {
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error('Unreadable report.');
     }
     return { campaign_id: row.campaign_id, creative_id: row.creative_id,
       campaign_name: row.campaign_name, creative_name: row.creative_name,
-      platform: row.platform, displays: row.displays, clicks: row.clicks, continues: row.continues };
+      platform: row.platform, displays: row.displays, clicks: row.clicks, continues: row.continues,
+      safety_clicks: safetyClicks };
   });
   return { ...data, rows, scope: headingScope };
 }
 
 export function total(rows) {
   const result = rows.reduce((sum, row) => ({ displays: sum.displays + row.displays,
-    clicks: sum.clicks + row.clicks, continues: sum.continues + row.continues }),
-    { displays: 0, clicks: 0, continues: 0 });
+    clicks: sum.clicks + row.clicks, continues: sum.continues + row.continues,
+    safety_clicks: sum.safety_clicks + (row.safety_clicks ?? 0) }),
+    { displays: 0, clicks: 0, continues: 0, safety_clicks: 0 });
   if (!Object.values(result).every(Number.isSafeInteger)) throw new Error('Report is too large.');
   return result;
 }
