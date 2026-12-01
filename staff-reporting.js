@@ -5,7 +5,7 @@ import { getAuth, setPersistence, browserSessionPersistence, GoogleAuthProvider,
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { reportingConfig as config } from './reporting-config.js';
-import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions } from './report-model.mjs?v=3';
+import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions } from './report-model.mjs?v=4';
 
 const $ = id => document.getElementById(id);
 const heading = document.querySelector('.identity h1');
@@ -14,7 +14,7 @@ let report = null, generation = 0, appCheck, currentUser = null, busy = false;
 const app = initializeApp(config.firebase, 'staff-reporting');
 const auth = getAuth(app);
 const callable = httpsCallable(getFunctions(app, config.region), config.functionName);
-const emailStorageKey = 'mtp-reporting-email';
+const emailStorageKey = config.environment === 'test' ? 'mtp-reporting-email' : 'mtp-reporting-email:' + config.environment;
 let emailLink = isSignInWithEmailLink(auth, window.location.href) ? window.location.href : '';
 let authReady = false, authBusy = false;
 function setAuthBusy(value) {
@@ -60,7 +60,7 @@ $('email-sign-in-form').onsubmit = async event => {
       handleAuthUser(result.user);
     } else {
       await sendSignInLinkToEmail(auth, email, {
-        url: 'https://matthewobell.github.io/medical-test-prep-reporting/staff-reporting.html',
+        url: config.websiteBase + 'staff-reporting.html',
         handleCodeInApp: true
       });
       try { window.sessionStorage.setItem(emailStorageKey, email); } catch {}
@@ -78,13 +78,13 @@ $('new-email-link').onclick = () => {
 
 
 let toastTimer;
-function message(text, error = false) {
+function message(text, error = false, sticky = false) {
   clearTimeout(toastTimer);
   $('status').textContent = text;
   $('status').setAttribute('role', error ? 'alert' : 'status');
   $('notification').hidden = false;
   $('notification').classList.toggle('error', error);
-  toastTimer = setTimeout(() => { $('notification').hidden = true; }, 3000);
+  if (!sticky && !error) toastTimer = setTimeout(() => { $('notification').hidden = true; }, 5000);
 }
 $('dismiss-status').onclick = () => { clearTimeout(toastTimer); $('notification').hidden = true; };
 function clearReport() {
@@ -132,6 +132,7 @@ function render() {
     ['Ad Displays', sums.displays.toLocaleString(), 'Number of times an ad was shown to a user'],
     ['Ad Clicks', sums.clicks.toLocaleString(), 'At most one click per displayed ad'],
     ['Continued Learning', sums.continues.toLocaleString(), 'Number of Keep Learning taps'],
+    ['Safety Info Taps', sums.safety_clicks.toLocaleString(), 'Taps on the Safety Information button'],
     ['Click Rate', clickRate(sums), 'Ad clicks divided by ad displays']]) {
     const card = document.createElement('article'); card.className = 'card';
     const title = document.createElement('h2'); title.textContent = label;
@@ -140,13 +141,12 @@ function render() {
     card.append(title, description, number); $('cards').append(card);
   }
   const AP_MONTHS = ['Jan.', 'Feb.', 'March', 'April', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
-  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const formatDay = day => {
     const d = new Date(day + 'T00:00:00Z');
-    return `${WEEKDAYS[d.getUTCDay()]}, ${AP_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+    return `${AP_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
   };
   const when = new Date(report.fetched_at);
-  const fetched = `${WEEKDAYS[when.getDay()]}, ${AP_MONTHS[when.getMonth()]} ${when.getDate()}, ${when.getFullYear()}, ` +
+  const fetched = `${AP_MONTHS[when.getMonth()]} ${when.getDate()}, ${when.getFullYear()}, ` +
     new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(when);
   $('period').textContent = `${formatDay(report.start_date)} through ${formatDay(report.end_date)} | UTC | Fetched ${fetched} (local time)`;
   $('dashboard-loading').hidden = true;
@@ -169,11 +169,11 @@ async function loadReport() {
       isTokenAutoRefreshEnabled: true });
     const response = await callable(request);
     if (run !== generation || currentUser?.uid !== user.uid) return;
-    report = validateReport(response.data, request);
+    report = validateReport(response.data, request, config.environment);
     const campaigns = new Map(report.rows.map(row => [row.campaign_id, row.campaign_name]));
     for (const [id, name] of campaigns) $('campaign').append(new Option(name, id));
     updateCreatives(); render();
-    if (report.rows.length) message('Report refreshed. Showing activity from the test project.');
+    if (report.rows.length) message('Report refreshed. Showing activity from the ' + config.projectLabel + '.');
   } catch (error) {
     if (run !== generation || currentUser?.uid !== user.uid) return;
     clearReport(); message(readableError(error), true);
@@ -206,13 +206,7 @@ $('refresh').onclick = loadReport;
 function handleAuthUser(user) {
   ++generation; currentUser = user; clearReport(); setBusy(false);
   $('sign-out').hidden = !user;
-  const account = $('account');
-  account.replaceChildren(user?.email ? 'Signed in as ' + user.email : 'Staff reporting');
-  if (user) {
-    const link = document.createElement('a');
-    link.href = './admin-library.html'; link.textContent = 'Campaign library';
-    account.append(' · ', link);
-  }
+  $('account').textContent = user?.email ? 'Signed in: ' + user.email : 'Staff reporting';
   if (emailLink) {
     $('email-sign-in').textContent = 'Confirm email and sign in';
     $('email-sign-in-help').textContent = 'Enter the email address that received this link to finish signing in.';
