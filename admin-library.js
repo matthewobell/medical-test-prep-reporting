@@ -60,29 +60,16 @@ const PAGE_SIZE = 25;
 let visibleCount = PAGE_SIZE;
 let emailLink = isSignInWithEmailLink(auth, window.location.href) ? window.location.href : '';
 const labels = { name:'Name', sponsor_id:'Sponsor', campaign_id:'Campaign', enabled:'Enabled', approved:'Approved',
-  logo_url:'Logo', logo_on_white:'Logo background card', logo_background:'Logo background colour', placement:'Placement', exam:'Exam', module:'Module', start_at:'Starts (inclusive)', end_at:'Ends (exclusive)',
+  logo_url:'Logo link', placement:'Placement', exam:'Exam', module:'Module', start_at:'Starts (inclusive)', end_at:'Ends (exclusive)',
   platforms:'Platforms', exclusive:'Exclusive booking', share_schedule:'Campaign exposure share schedule',
   creative_overrides:'Exam/module creative overrides', rotation_weight:'Creative rotation weight', eyebrow_text:'Eyebrow text',
   headline:'Headline', body_text:'Body text', cta_text:'Button text', click_url:'Destination link', disclaimer_text:'Disclosure',
   media_type:'Media type', image_url:'Image link', video_url:'Video link', video_poster_image_url:'Video poster link',
-  display_format:'Display format', video_muted_by_default:'Video muted by default',
-  button_color:'Button colour', warning_title:'Boxed warning title', warning_text:'Boxed warning text',
-  safety_link_text:'Safety button text', safety_link_url:'Safety information link' };
-const SAFETY_DEFAULT = 'Tap here for Important Safety Information and Full Prescribing Information';
-const BUTTON_DEFAULT = '#2C426A';
-// Targeting choices that match what the app sends when it asks for an ad.
-const PLACEMENTS = [['quiz_completion','End of quiz']];
-const EXAMS = [['emigs','EMIGS'],['fls','FLS'],['creog','CREOG']];
-// Module IDs and titles exactly as the app's quiz files define them (JSONs/EMIGS, FLS, CREOG).
-const MODULES = {"emigs": [["emigs-module-1-practice-test", "EMIGS Module 1"], ["emigs-module-2-practice-test", "EMIGS Module 2"], ["emigs-module-3-part-1", "EMIGS Module 3 (Part 1)"], ["emigs-module-3-part-2", "EMIGS Module 3 (Part 2)"], ["emigs-module-4", "EMIGS Module 4"], ["emigs-module-5", "EMIGS Module 5"], ["emigs-module-6a", "EMIGS Module 6 (Part 1)"], ["emigs-module-6b", "EMIGS Module 6 (Part 2)"], ["emigs-module-7", "EMIGS Module 7"], ["emigs-module-8a", "EMIGS Module 8 (Part 1)"], ["emigs-module-8b", "EMIGS Module 8 (Part 2)"], ["emigs-module-9", "EMIGS Module 9"], ["emigs-module-10-part-1", "EMIGS Module 10 (Part 1)"], ["emigs-module-10-part-2", "EMIGS Module 10 (Part 2)"], ["emigs-module-10-part-3", "EMIGS Module 10 (Part 3)"], ["emigs-module-11", "EMIGS Module 11"], ["emigs-module-12", "EMIGS Module 12"], ["emigs-module-13-final-assessment-part-1", "EMIGS Final Assessment (Part 1)"], ["emigs-module-14-final-assessment-part-2", "EMIGS Final Assessment (Part 2)"], ["emigs-pelvic-anatomy-test", "EMIGS Pelvic Anatomy"], ["emigs-uterine-perforation-test", "EMIGS Uterine Perforation"], ["emigs-electrosurgery-supplemental-part-1", "EMIGS Electrosurgery Supplemental (Part 1)"], ["emigs-electrosurgery-supplemental-part-2", "EMIGS Electrosurgery Supplemental (Part 2)"]], "fls": [["fls-module-1-laparoscopic-equipment-practice-test", "FLS Module 1: Laparoscopic Equipment"], ["fls-module-2-energy-sources-practice-test", "FLS Module 2: Energy Sources"], ["fls-module-3-operating-room-setup", "FLS Module 3: Operating Room Setup"], ["fls-module-4-patient-selection-and-preoperative-assessment", "FLS Module 4: Patient Selection and Preoperative Assessment"], ["fls-module-5-anesthesia-and-patient-positioning", "FLS Module 5: Anesthesia and Patient Positioning"], ["fls-module-6-pneumoperitoneum-and-trocar-placement", "FLS Module 6: Pneumoperitoneum & Trocar Placement"], ["fls-module-7-physiology-of-pneumoperitoneum", "FLS Module 7: Physiology of Pneumoperitoneum"], ["fls-module-8-exiting-the-abdomen", "FLS Module 8: Exiting the Abdomen"], ["fls-module-9-current-and-diagnostic-laparoscopic-procedures", "FLS Module 9: Current and Diagnostic Laparoscopic Procedures"], ["fls-module-10-biopsy", "FLS Module 10: Biopsy"], ["fls-module-11-suturing-stapling", "FLS Module 11: Suturing, Knot Tying, and Stapling"], ["fls-module-12-hemorrhage-hemostasis", "FLS Module 12: Hemorrhage and Hemostasis"], ["fls-module-13-postoperative-care-complications", "FLS Module 13: Post-Operative Care and Complications"], ["fls-final-assessment", "FLS Final Assessment"], ["fls-electrosurgery-supplemental-part-1", "FLS Electrosurgery Supplemental (Part 1)"], ["fls-electrosurgery-supplemental-part-2", "FLS Electrosurgery Supplemental (Part 2)"], ["fls-supplement-air-embolism", "FLS Prep Supplement Test: Air embolism"]], "creog": [["creog-module-1", "CREOGS 1"], ["creog-module-2", "CREOGS 2"], ["creog-module-3", "CREOGS 3"], ["creog-module-4", "CREOGS 4"], ["creog-module-5", "CREOGS 5"], ["creog-procedures-1", "Procedures 1"], ["creog-procedures-2", "Procedures 2"], ["creog-office-practice-1", "Office Practice 1"], ["creog-office-practice-2", "Office Practice 2"], ["creog-obstetrics-1", "Obstetrics 1"], ["creog-obstetrics-2", "Obstetrics 2"], ["creog-gynecology-1", "Gynecology 1"], ["creog-gynecology-2", "Gynecology 2"], ["creog-general-considerations-1", "General Considerations 1"], ["creog-general-considerations-2", "General Considerations 2"]]};
-function targetLabel(key, value) {
-  const list = key === 'placement' ? PLACEMENTS : key === 'exam' ? EXAMS : Object.values(MODULES).flat();
-  return list.find(([option]) => option === value)?.[1];
-}
+  display_format:'Display format', video_muted_by_default:'Video muted by default' };
 const fields = {
-  sponsors:['name','enabled','logo_url','logo_on_white','logo_background'],
+  sponsors:['name','enabled','logo_url'],
   campaigns:['name','sponsor_id','approved','enabled','start_at','end_at','platforms','placement','exam','module','exclusive','share_schedule','creative_overrides'],
-  creatives:['name','campaign_id','approved','enabled','start_at','end_at','platforms','rotation_weight','eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text','display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default','button_color','warning_title','warning_text','safety_link_text','safety_link_url']
+  creatives:['name','campaign_id','approved','enabled','start_at','end_at','platforms','rotation_weight','eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text','display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default']
 };
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -136,7 +123,7 @@ function clearLibrary() {
   $('records').replaceChildren(); $('details').replaceChildren(); $('fetched').textContent = '';
   $('sponsor-filter').replaceChildren(new Option('All sponsors','all'));
   $('workspace-navigation').hidden = true;
-  for (const id of ['stat-label','stat-count','stat-subtotal']) $(id).textContent = '';
+  for (const id of ['campaign-count','creative-count','draft-count']) $(id).textContent = '0';
   $('record-head').replaceChildren();
   $('library-filters').hidden = true; $('library-search').value = ''; $('record-status').value = 'all'; remembered = {}; section = 'campaigns'; detailTab = 'Overview';
   $('campaign-filter').replaceChildren(new Option('All campaigns','all'));
@@ -159,14 +146,12 @@ function validateLibrary(data) {
         const value = row[key];
         if (value == null) continue;
         if (key.endsWith('_url') && (typeof value !== 'string' || !safeUrl(value))) throw Error('Invalid link');
-        if (['enabled','approved','exclusive','video_muted_by_default','logo_on_white'].includes(key)) {
+        if (['enabled','approved','exclusive','video_muted_by_default'].includes(key)) {
           if (typeof value !== 'boolean') throw Error('Invalid flag');
         } else if (key === 'rotation_weight') {
           if (!Number.isSafeInteger(value) || value < 0) throw Error('Invalid weight');
         } else if (key === 'platforms') {
           if (!Array.isArray(value) || value.length > 2 || value.some(p => !['ios','android'].includes(p))) throw Error('Invalid platform');
-        } else if (key === 'module' && Array.isArray(value)) {
-          if (!value.length || value.length > 50 || value.some(v => typeof v !== 'string' || !v || v.length > 200)) throw Error('Invalid module list');
         } else if (['share_schedule','creative_overrides'].includes(key)) {
           if (!Array.isArray(value) || value.length > 200 || value.some(v => !v || typeof v !== 'object' || Array.isArray(v))) throw Error('Invalid schedule');
         } else if (typeof value !== 'string' || value.length > 4000) throw Error('Invalid text');
@@ -224,13 +209,7 @@ function detailField(list,title,value,wide = false) {
 }
 function display(key, value) {
   if (key === 'display_format') return value === 'fullscreen' ? 'Fullscreen' : 'Square';
-  if (key === 'logo_on_white') return value === false ? 'Off (logo sits on the ad background)' : 'On';
-  if (key === 'logo_background') return value || '#FFFFFF (white)';
-  if (key === 'exam' && value == null) return 'All exams';
-  if (key === 'module' && value == null) return 'All modules';
   if (value == null) return 'Not set';
-  if (key === 'module' && Array.isArray(value)) return value.map(item => targetLabel('module',item) || item).join(', ');
-  if (['placement','exam','module'].includes(key)) return targetLabel(key,value) ? targetLabel(key,value) + ' (' + value + ')' : String(value);
   if (['start_at','end_at'].includes(key)) {
     const when = new Date(value);
     return Number.isFinite(when.getTime()) ? localTime(value) : 'Invalid stored date';
@@ -239,6 +218,7 @@ function display(key, value) {
   if (key === 'campaign_id') return name('campaigns', value) + '\nID: ' + value;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (key === 'platforms') return value.map(p => p === 'ios' ? 'iOS' : 'Android').join(', ') || 'None';
+  if (key === 'exam' || key === 'module') return value || 'Not set';
   return String(value);
 }
 function detail(row) {
@@ -258,7 +238,7 @@ function detail(row) {
   ] : section === 'creatives' ? [
     ['Overview',['name','campaign_id','approved','enabled','rotation_weight']],
     ['Schedule',['start_at','end_at']],['Targeting',['platforms']],
-    ['Content',['eyebrow_text','headline','body_text','cta_text','click_url','button_color','disclaimer_text','warning_title','warning_text','safety_link_text','safety_link_url']],
+    ['Content',['eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text']],
     ['Media',['display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default']]
   ] : [['Overview',fields[section]]];
   if (!groups.some(([title]) => title === detailTab)) detailTab = 'Overview';
@@ -278,12 +258,6 @@ function detail(row) {
     const item = node('dd');
     if (['sponsor_id','campaign_id'].includes(key) && value != null) {
       item.append(document.createTextNode(name(key === 'sponsor_id' ? 'sponsors' : 'campaigns',value)),node('span','ID: ' + value,'field-id'));
-    } else if (key === 'logo_url' && section === 'sponsors' && isUploadedLogo(value)) {
-      const button = node('button','Show logo','secondary'); button.type = 'button';
-      const status = node('p','Uploaded logo','muted'); status.setAttribute('role','status');
-      const stage = node('div',undefined,'logo-stage');
-      button.onclick = () => showSponsorLogo(row,button,status,stage);
-      item.append(button,status,stage);
     } else if (key.endsWith('_url') && value && safeUrl(value)) {
       const link = node('a',value); link.href = value; link.target = '_blank'; link.rel = 'noopener noreferrer'; item.append(link);
     } else if (['share_schedule','creative_overrides'].includes(key)) {
@@ -477,15 +451,8 @@ async function manageRecord(kind,id,operation,area) {
         if (!active()) return;
         if (receipt?.environment !== config.environment || receipt.kind !== kind || receipt.target_id !== id ||
             receipt.operation !== operation || !/^[0-9a-f]{64}$/.test(receipt.history_id || '')) throw Error('Invalid receipt');
-        // Come back to the same section, archive view and filters the action started from.
-        const place = {section, archiveMode, status:$('record-status').value, search:$('library-search').value,
-          sponsor:$('sponsor-filter').value, campaign:$('campaign-filter').value};
         await load(); if (user?.uid !== uid || !catalog) return;
-        section = place.section; archiveMode = place.archiveMode; visibleCount = PAGE_SIZE;
-        $('record-status').value = place.status; $('library-search').value = place.search;
-        if ([...$('sponsor-filter').options].some(option => option.value === place.sponsor)) $('sponsor-filter').value = place.sponsor;
-        updateCampaigns();
-        if ([...$('campaign-filter').options].some(option => option.value === place.campaign)) $('campaign-filter').value = place.campaign;
+        section = kind === 'draft' ? 'drafts' : kind === 'creative' ? 'creatives' : kind + 's';
         selected = operation === 'delete' ? null : id; render();
         notice(kind + ' ' + (operation === 'delete' ? 'deleted' : operation === 'archive' ? 'archived' : 'restored') + '.');
       } catch (error) {
@@ -498,12 +465,6 @@ async function manageRecord(kind,id,operation,area) {
   } catch (error) {
     if (active()) panel.replaceChildren(node('p',error?.message || 'This record cannot be changed yet. Check linked records and delivery status.'));
   }
-}
-// Show the server's specific reason when a check is refused; otherwise the general explanation.
-function checkReason(error, fallback) {
-  const code = String(error?.code || '');
-  const message = typeof error?.message === 'string' ? error.message.replace(/^Firebase: /,'').trim() : '';
-  return (code.includes('invalid-argument') || code.includes('failed-precondition')) && message && message.length <= 600 ? message : fallback;
 }
 // The server's answer to "may this person approve this version?" Older servers send nothing.
 function approvalRule(value) {
@@ -601,7 +562,7 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
     }
     panel.replaceChildren(node('p',confirmation ?
       'Campaign approval could not be confirmed. Refresh the library and check Approved before retrying; the request may have completed. Changed settings require a new review.' :
-      checkReason(error,'Campaign approval checks did not pass. Review sponsor status, dates, required settings, exposure conflicts, and the saved campaign. The campaign must be unapproved and disabled.')));
+      'Campaign approval checks did not pass. Review sponsor status, dates, required settings, exposure conflicts, and the saved campaign. The campaign must be unapproved and disabled.'));
   } finally {
     if (campaignApprovalBusyTicket === ticket) campaignApprovalBusyTicket = null;
   }
@@ -673,7 +634,7 @@ async function activateCreative(row,panel,confirmation = null,preparedTicket = n
     }
     panel.replaceChildren(node('p',confirmation ?
       'Activation could not be confirmed. Refresh the library and check Enabled before retrying; the request may have completed. Changed content, media, or approval requires a new review.' :
-      checkReason(error,'Activation checks did not pass. Review the saved approval, private media, sponsor, dates, and platforms. Creatives without recorded approval must be reviewed and approved first.')));
+      'Activation checks did not pass. Review the saved approval, private media, sponsor, dates, and platforms. Creatives without recorded approval must be reviewed and approved first.'));
   } finally {
     if (activationBusyTicket === ticket) activationBusyTicket = null;
   }
@@ -747,7 +708,7 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
     }
     panel.replaceChildren(node('p',confirmation ?
       'Approval could not be confirmed. Refresh the library and check Approved before retrying; the request may have completed. Changed content or media requires a new review.' :
-      checkReason(error,'Approval checks did not pass. This flow requires an unapproved, disabled creative with complete content, valid dates, and uploaded private media. Refresh the library and review the saved record.')));
+      'Approval checks did not pass. This flow requires an unapproved, disabled creative with complete content, valid dates, and uploaded private media. Refresh the library and review the saved record.'));
   } finally {
     if (approvalBusyTicket === ticket) approvalBusyTicket = null;
   }
@@ -826,7 +787,7 @@ async function resumeCampaign(row,panel,confirmation = null,preparedTicket = nul
     }
     panel.replaceChildren(node('p',confirmation ?
       'Resume could not be confirmed. Refresh the library and check Enabled before trying again; the request may have completed.' :
-      checkReason(error,'Activation or resume checks did not pass. Review recorded campaign and creative approvals, uploaded private media, sponsor status, dates, coverage, and positive exposure allocation. Older records without recorded approvals require review before resuming.')));
+      'Activation or resume checks did not pass. Review recorded campaign and creative approvals, uploaded private media, sponsor status, dates, coverage, and positive exposure allocation. Older records without recorded approvals require review before resuming.'));
   } finally {
     if (resumeBusyTicket === ticket) resumeBusyTicket = null;
   }
@@ -971,126 +932,48 @@ function sponsorCreateLock(busy) {
   $('sponsor-create-review').disabled = busy;
   $('sponsor-create-close').disabled = busy;
 }
-// A colour picker plus a typed colour code (e.g. #F4F1EA) that stay in step.
-function colourPair(initial, label) {
-  const wrap = node('span',undefined,'colour-field'), picker = node('input'), text = node('input');
-  picker.type = 'color'; picker.value = initial; picker.setAttribute('aria-label',label + ' picker');
-  text.maxLength = 7; text.value = initial; text.setAttribute('aria-label',label + ' code');
-  picker.oninput = () => { text.value = picker.value.toUpperCase(); text.dispatchEvent(new Event('input',{bubbles:true})); };
-  text.oninput = () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) picker.value = text.value; };
-  wrap.append(picker,text);
-  return {wrap, read:() => text.value.trim().toUpperCase(), valid:() => /^#[0-9A-F]{6}$/i.test(text.value.trim())};
-}
-// Sponsor logos are uploaded files, copied into delivery storage when the sponsor is saved.
-const LOGO_TYPES = ['image/jpeg','image/png','image/webp'], LOGO_LIMIT = 2 * 1024 * 1024;
-function isUploadedLogo(value) { return typeof value === 'string' && value.startsWith(config.publishedMediaPrefix + 'published/'); }
-function logoProblem(file) {
-  if (!file) return 'Choose a logo file.';
-  if (!LOGO_TYPES.includes(file.type) || !file.size || file.size > LOGO_LIMIT || file.name.length > 200) return 'Choose a JPEG, PNG, or WebP logo up to 2 MB.';
-  return '';
-}
-function showLocalLogo(file, image) {
-  if (image.dataset.url) URL.revokeObjectURL(image.dataset.url);
-  if (!file || logoProblem(file)) { image.hidden = true; image.removeAttribute('src'); delete image.dataset.url; return; }
-  image.dataset.url = URL.createObjectURL(file); image.src = image.dataset.url; image.hidden = false;
-}
-async function uploadLogo(file, status) {
-  const problem = logoProblem(file); if (problem) throw Object.assign(Error(problem),{shown:true});
-  status.textContent = 'Uploading logo\u2026';
-  const prepared = (await prepareUpload({draft_id:null,slot:'logo',name:file.name,size:file.size,content_type:file.type})).data;
-  const url = new URL(prepared.upload_url);
-  if (prepared.environment !== config.environment || !/^[0-9a-f]{32}$/.test(prepared.asset?.id || '') || prepared.asset.slot !== 'logo' ||
-      url.protocol !== 'https:' || url.hostname !== 'storage.googleapis.com' || url.username || url.password) throw Error('Invalid upload response');
-  await new Promise((resolve,reject) => {
-    const request = new XMLHttpRequest();
-    request.open('PUT',url.href); request.setRequestHeader('Content-Type',file.type); request.timeout = 5 * 60 * 1000;
-    request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(Error('Storage returned HTTP ' + request.status));
-    request.onerror = request.ontimeout = request.onabort = () => reject(Error('Upload interrupted'));
-    request.send(file);
-  });
-  status.textContent = 'Checking the logo\u2026';
-  const done = (await completeUpload({asset_id:prepared.asset.id})).data;
-  if (done.environment !== config.environment || done.asset?.id !== prepared.asset.id || done.asset.status !== 'ready') throw Error('Invalid completion');
-  return prepared.asset.id;
-}
-async function showSponsorLogo(row,button,status,stage) {
-  const id = row.id, run = generation;
-  const active = () => generation === run && section === 'sponsors' && selected === id;
-  button.disabled = true; status.textContent = 'Loading logo\u2026';
-  try {
-    const data = (await requestPublishedPreview({sponsor_id:id})).data, url = new URL(data?.url);
-    if (!active()) return;
-    if (data.environment !== config.environment || data.sponsor_id !== id || data.is_preview !== true || data.display_recorded !== false ||
-        url.origin + url.pathname !== row.logo_url || !url.searchParams.has('X-Goog-Signature')) throw Error('Invalid preview');
-    const image = node('img'); image.src = url.href; image.alt = (row.name || 'Sponsor') + ' logo'; image.referrerPolicy = 'no-referrer';
-    stage.replaceChildren(image); status.textContent = 'Uploaded logo. Preview only.';
-  } catch (error) {
-    if (active()) status.textContent = 'The logo could not be shown' + (error?.code ? ' (' + String(error.code).replace(/^functions\//,'') + ')' : '') + '.';
-  } finally { if (active()) button.disabled = false; }
-}
 function sponsorEditPanel(row) {
   if (!user || !catalog || editor || section !== 'sponsors' || selected !== row.id) return;
   const existing = $('sponsor-edit-panel'); if (existing) existing.remove();
   const panel = node('section',undefined,'note'); panel.id = 'sponsor-edit-panel';
   panel.append(node('h3','Edit sponsor'));
-  const form = node('form'), nameLabel = node('label','Name'), logoLabel = node('label','Replace logo (optional)');
-  const nameInput = node('input'), logoInput = node('input'), logoImage = node('img',undefined,'logo-preview');
-  nameInput.required = true; nameInput.maxLength = 200;
-  logoInput.type = 'file'; logoInput.accept = LOGO_TYPES.join(','); logoImage.hidden = true; logoImage.alt = 'New logo preview';
-  nameInput.value = row.name;
-  nameLabel.append(nameInput); logoLabel.append(logoInput,node('small','JPEG, PNG or WebP \u00b7 up to 2 MB. Leave empty to keep the current logo.','field-help'),logoImage);
-  // Whether the logo sits on a white card in the ad (the default) or directly on the navy background.
-  const whiteLabel = node('label',undefined,'checkbox-line'), whiteInput = node('input'), onWhite = row.logo_on_white !== false;
-  whiteInput.type = 'checkbox'; whiteInput.checked = onWhite;
-  whiteLabel.append(whiteInput,document.createTextNode(' Show a background card behind the logo'));
-  const startColour = row.logo_background || '#FFFFFF', colour = colourPair(startColour,'Logo background colour');
-  const colourLabel = node('label','Logo background colour'); colourLabel.append(colour.wrap); colourLabel.hidden = !onWhite;
-  whiteInput.addEventListener('change',() => { colourLabel.hidden = !whiteInput.checked; });
-  let uploaded = null;
+  const form = node('form'), nameLabel = node('label','Name'), logoLabel = node('label','HTTPS logo link');
+  const nameInput = node('input'), logoInput = node('input');
+  nameInput.required = logoInput.required = true; nameInput.maxLength = 200;
+  logoInput.maxLength = 2048; logoInput.type = 'url';
+  nameInput.value = row.name; logoInput.value = row.logo_url;
+  nameLabel.append(nameInput); logoLabel.append(logoInput);
   const status = node('p'); status.setAttribute('role','status');
   const review = node('button','Review changes'); review.type = 'submit';
   const cancel = node('button','Cancel','related'); cancel.type = 'button';
   const summary = node('div');
-  form.append(nameLabel,logoLabel,whiteLabel,colourLabel,review,cancel,status,summary); panel.append(form); $('details').append(panel);
+  form.append(nameLabel,logoLabel,review,cancel,status,summary); panel.append(form); $('details').append(panel);
   let busy = false, ticket = 0;
   cancel.onclick = () => { ++ticket; panel.remove(); };
-  nameInput.oninput = whiteInput.onchange = colour.wrap.oninput = () => { ++ticket; summary.replaceChildren(); status.textContent = ''; };
-  logoInput.onchange = () => {
-    ++ticket; uploaded = null; summary.replaceChildren();
-    const file = logoInput.files?.[0]; showLocalLogo(file,logoImage);
-    status.textContent = file ? logoProblem(file) : '';
-  };
+  nameInput.oninput = logoInput.oninput = () => { ++ticket; summary.replaceChildren(); status.textContent = ''; };
   form.onsubmit = async event => {
     event.preventDefault(); if (busy || !form.reportValidity()) return;
-    const file = logoInput.files?.[0], name = nameInput.value.trim(), white = whiteInput.checked;
-    if (white && !colour.valid()) { status.textContent = 'Enter a background colour like #FFFFFF.'; return; }
-    const bg = white ? colour.read() : startColour, bgChanged = white && bg !== startColour;
-    if (name === row.name && !file && white === onWhite && !bgChanged) { status.textContent = 'Change the name, logo, or logo background to continue.'; return; }
-    if (file && logoProblem(file)) { status.textContent = logoProblem(file); return; }
+    const fields = {name:nameInput.value.trim(),logo_url:logoInput.value.trim()};
+    if (fields.name === row.name && fields.logo_url === row.logo_url) {
+      status.textContent = 'Change the name or logo link to continue.'; return;
+    }
     const run = generation, uid = user.uid, id = row.id, current = ++ticket;
     const active = () => generation === run && user?.uid === uid && panel.isConnected &&
       section === 'sponsors' && selected === id && ticket === current;
     busy = true; review.disabled = true; summary.replaceChildren(); status.textContent = 'Preparing sponsor review...';
     try {
-      if (file && !uploaded) uploaded = await uploadLogo(file,status);
-      if (!active()) return;
-      const fields = {name, ...(file ? {logo_asset_id:uploaded} : {}), ...(white !== onWhite ? {logo_on_white:white} : {}), ...(bgChanged ? {logo_background:bg} : {})};
-      status.textContent = 'Preparing sponsor review...';
       const prepared = (await requestSponsorEdit({action:'prepare',target_id:id,fields})).data;
       if (!active()) return;
       if (prepared?.environment !== config.environment || prepared.target_id !== id ||
-          !/^[0-9a-f]{64}$/.test(prepared.confirmation || '') || prepared.after?.name !== name ||
-          (file ? !isUploadedLogo(prepared.after?.logo_url) : prepared.after?.logo_url !== row.logo_url) ||
-          prepared.after?.enabled !== row.enabled || (prepared.after?.logo_on_white ?? true) !== white ||
-          (bgChanged && prepared.after?.logo_background !== bg)) throw Error('Invalid review');
-      summary.append(node('p','Name: ' + (name === row.name ? name + ' (unchanged)' : row.name + ' \u2192 ' + name)),
-        node('p','Logo: ' + (file ? 'replaced with ' + file.name : 'unchanged')),
-        node('p','Background card behind logo: ' + (white ? 'On, ' + bg : 'Off') + (white === onWhite && !bgChanged ? ' (unchanged)' : '')),
-        node('p','Enabled remains ' + (row.enabled ? 'Yes' : 'No') + '.'));
+          !/^[0-9a-f]{64}$/.test(prepared.confirmation || '') ||
+          prepared.after?.name !== fields.name || prepared.after?.logo_url !== fields.logo_url ||
+          prepared.after?.enabled !== row.enabled) throw Error('Invalid review');
+      summary.append(node('p','Name: ' + row.name + ' → ' + fields.name),
+        node('p','Logo: ' + row.logo_url + ' → ' + fields.logo_url),
+        node('p','Enabled remains ' + (row.enabled ? 'Yes' : 'No') + '. Check that the new logo image loads before confirming.'));
       const confirm = node('button','Confirm sponsor changes'); confirm.type = 'button'; summary.append(confirm);
       confirm.onclick = async () => {
-        if (busy || !active() || name !== nameInput.value.trim() || file !== logoInput.files?.[0] || white !== whiteInput.checked ||
-            (white && colour.read() !== bg)) return;
+        if (busy || !active() || fields.name !== nameInput.value.trim() || fields.logo_url !== logoInput.value.trim()) return;
         busy = true; confirm.disabled = review.disabled = cancel.disabled = true; status.textContent = 'Saving sponsor changes...';
         try {
           const receipt = (await requestSponsorEdit({action:'update',target_id:id,fields,confirmation:prepared.confirmation})).data;
@@ -1107,8 +990,8 @@ function sponsorEditPanel(row) {
       };
       status.textContent = 'Review ready. Nothing has changed yet.';
     } catch (error) {
-      if (active()) status.textContent = error?.shown ? error.message : error?.code?.includes('aborted') ? 'Sponsor changed. Refresh and review again.' :
-        checkReason(error,'Review could not be prepared. Check the name, the logo file, and your connection.');
+      if (active()) status.textContent = error?.code?.includes('aborted') ? 'Sponsor changed. Refresh and review again.' :
+        'Review could not be prepared. Check the name, HTTPS logo link, and connection.';
     } finally { busy = false; if (panel.isConnected) review.disabled = false; }
   };
   nameInput.focus(); panel.scrollIntoView?.({block:'nearest'});
@@ -1126,8 +1009,7 @@ function openSponsorCreate() {
   const bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes);
   sponsorCreate = {request_id:Array.from(bytes,value => value.toString(16).padStart(2,'0')).join(''),prepared:null};
   ++sponsorCreateTicket; sponsorCreateLock(false);
-  $('sponsor-create-name').value = ''; $('sponsor-create-logo').value = ''; $('sponsor-create-logo-white').checked = true;
-  $('sponsor-create-bg').value = '#FFFFFF'; $('sponsor-create-bg-picker').value = '#FFFFFF'; $('sponsor-create-bg-label').hidden = false; showLocalLogo(null,$('sponsor-create-logo-preview'));
+  $('sponsor-create-name').value = ''; $('sponsor-create-logo').value = '';
   $('sponsor-create-status').textContent = '';
   $('sponsor-create-summary').replaceChildren(); $('sponsor-create-summary').hidden = true;
   $('sponsor-create').hidden = false; $('sponsor-create').scrollIntoView?.({block:'start'}); $('sponsor-create-name').focus();
@@ -1136,16 +1018,15 @@ async function createSponsor(confirming = false) {
   if (!user || !catalog || !sponsorCreate || sponsorCreateBusy || editor) return;
   if (!$('sponsor-create-form').reportValidity()) return;
   const current = sponsorCreate, run = generation, uid = user.uid, currentCatalog = catalog;
-  const name = $('sponsor-create-name').value.trim(), file = $('sponsor-create-logo').files?.[0];
-  if (!name || name.length > 200 || /[\u0000-\u001f\u007f]/.test(name)) {
+  const values = {name:$('sponsor-create-name').value.trim(),logo_url:$('sponsor-create-logo').value.trim()};
+  if (!values.name || values.name.length > 200 || /[\u0000-\u001f\u007f]/.test(values.name)) {
     $('sponsor-create-status').textContent = 'Enter a name of 1 to 200 characters without control characters.'; return;
   }
-  if (logoProblem(file)) { $('sponsor-create-status').textContent = logoProblem(file); return; }
-  // The logo uploads once per chosen file; the review and creation both use that upload.
-  if (current.logoFile !== file) { current.logoFile = file; current.logoId = null; }
-  const onWhite = $('sponsor-create-logo-white').checked, bg = $('sponsor-create-bg').value.trim().toUpperCase();
-  if (onWhite && !/^#[0-9A-F]{6}$/.test(bg)) { $('sponsor-create-status').textContent = 'Enter a background colour like #FFFFFF.'; return; }
-  const values = {name, logo_asset_id:current.logoId, logo_on_white:onWhite, ...(onWhite && bg !== '#FFFFFF' ? {logo_background:bg} : {})};
+  try {
+    const logo = new URL(values.logo_url);
+    if (logo.protocol !== 'https:' || !logo.hostname || logo.username || logo.password ||
+        values.logo_url.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(values.logo_url)) throw Error();
+  } catch { $('sponsor-create-status').textContent = 'Enter a complete HTTPS logo link without whitespace or embedded credentials.'; return; }
   if (confirming && (!current.prepared || JSON.stringify(current.prepared.fields) !== JSON.stringify(values))) {
     sponsorCreateInvalidate(); return;
   }
@@ -1155,11 +1036,6 @@ async function createSponsor(confirming = false) {
   sponsorCreateLock(true);
   $('sponsor-create-status').textContent = confirming ? 'Creating disabled sponsor...' : 'Reviewing sponsor details...';
   try {
-    if (!values.logo_asset_id) {
-      values.logo_asset_id = current.logoId = await uploadLogo(file,$('sponsor-create-status'));
-      if (!active()) return;
-      $('sponsor-create-status').textContent = 'Reviewing sponsor details...';
-    }
     const data = (await requestSponsorCreate({action:confirming ? 'create' : 'prepare',request_id:current.request_id,fields:values,
       ...(confirming ? {confirmation:prepared.confirmation} : {})})).data;
     if (!active()) return;
@@ -1175,8 +1051,7 @@ async function createSponsor(confirming = false) {
     }
     if (data?.environment !== config.environment || data.enabled !== false || !/^sponsor-[0-9a-f]{64}$/.test(data.new_target_id || '') ||
         !/^[0-9a-f]{64}$/.test(data.confirmation || '') || data.sponsor?.enabled !== false ||
-        data.sponsor.name !== values.name || !isUploadedLogo(data.sponsor.logo_url) || data.sponsor.logo_on_white !== values.logo_on_white ||
-        (data.sponsor.logo_background ?? undefined) !== values.logo_background ||
+        data.sponsor.name !== values.name || data.sponsor.logo_url !== values.logo_url ||
         !Array.isArray(data.warnings) || data.warnings.length > 10 || data.warnings.some(v => typeof v !== 'string' || v.length > 1000)) throw Error('Invalid sponsor summary');
     current.prepared = {fields:values,confirmation:data.confirmation,target_id:data.new_target_id};
     sponsorCreateLock(false);
@@ -1189,9 +1064,9 @@ async function createSponsor(confirming = false) {
     if (error?.code?.includes('aborted')) {
       current.prepared = null; $('sponsor-create-summary').replaceChildren(); $('sponsor-create-summary').hidden = true;
     }
-    $('sponsor-create-status').textContent = error?.shown ? error.message : error?.code?.includes('aborted') ? 'The form or catalog changed. Review the sponsor again.' :
+    $('sponsor-create-status').textContent = error?.code?.includes('aborted') ? 'The form or catalog changed. Review the sponsor again.' :
       confirming ? 'Creation could not be confirmed. Refresh the library to check whether the sponsor was created before starting a new form.' :
-      checkReason(error,'The review could not be prepared. Check the name, the logo file, and your connection, then try again.');
+      'The review could not be prepared. Check the name, HTTPS logo link, connection, and test service access, then try again.';
   } finally { if (sponsorCreate === current && generation === run && user?.uid === uid) sponsorCreateLock(false); }
 }
 async function pauseCreative(row,button) {
@@ -1346,10 +1221,10 @@ function showSummary(shown, total, label, extra) {
   summary.append(' \u00b7 ',more);
 }
 function renderTable(rows) {
-  const columns = section === 'campaigns' ? ['Campaign','Approval','Enabled','Platforms','Exposure share','Creatives'] :
-    section === 'creatives' ? ['Creative','Approval','Enabled','Platforms','Rotation weight'] :
+  const columns = section === 'campaigns' ? ['Campaign','Approval','Enabled','Platforms','Exposure share','Ad creatives'] :
+    section === 'creatives' ? ['Ad creative','Approval','Enabled','Platforms','Rotation weight'] :
     section === 'sponsors' ? ['Sponsor','Enabled','Campaigns'] : ['Draft','Type','Saved','Revision'];
-  const numeric = ['Creatives','Rotation weight','Campaigns','Revision'];
+  const numeric = ['Ad creatives','Rotation weight','Campaigns','Revision'];
   const header = node('tr'); for (const title of columns) header.append(node('th',title,numeric.includes(title) ? 'num' : undefined));
   $('record-head').replaceChildren(header); $('records').replaceChildren();
   if (!rows.length) { const tr = node('tr'), td = node('td','No records match these filters.','empty'); td.colSpan = columns.length; tr.append(td); $('records').append(tr); return 0; }
@@ -1385,34 +1260,13 @@ function renderTable(rows) {
   }
   return shown;
 }
-// One count card for the section on screen.
-function sectionStat() {
-  const card = document.querySelector('.stats'); if (!card) return;
-  card.hidden = section === 'media';
-  if (section === 'media') return;
-  const rows = section === 'drafts' ? drafts : catalog[section];
-  const archived = section === 'drafts' ? rows.filter(row => row.status === 'archived').length : rows.filter(row => row.archived === true).length;
-  const active = rows.length - archived;
-  const enabled = section === 'drafts' ? null : rows.filter(row => row.archived !== true && row.enabled === true && (section === 'sponsors' || row.approved === true)).length;
-  $('stat-label').textContent = (archiveMode ? 'Archived ' : '') + ({campaigns:'campaigns',creatives:'creatives',sponsors:'sponsors',drafts:'drafts'})[section].replace(/^./, letter => archiveMode ? letter : letter.toUpperCase());
-  $('stat-count').textContent = String(archiveMode ? archived : active);
-  $('stat-subtotal').textContent = archiveMode ? active + ' active' :
-    section === 'drafts' ? 'Not served to users · ' + archived + ' archived' :
-    enabled + (section === 'sponsors' ? ' enabled' : ' approved and enabled') + ' · ' + archived + ' archived';
-}
-// Only the create buttons that belong to the section on screen.
-function createButtons() {
-  const show = archiveMode || section === 'media' || section === 'drafts' ? [] :
-    ({campaigns:['new-campaign'],creatives:['new-creative'],sponsors:['new-sponsor']})[section] || [];
-  for (const id of ['new-campaign','new-creative','new-sponsor']) $(id).hidden = !show.includes(id);
-}
 function render() {
   if (!catalog || !user) return;
   let archiveTabs = $('archive-section-tabs');
   if (!archiveTabs) {
     archiveTabs = node('nav',undefined,'tabs'); archiveTabs.id = 'archive-section-tabs';
     archiveTabs.setAttribute('aria-label','Archive sections');
-    for (const [type,label] of [['sponsors','Sponsors'],['campaigns','Campaigns'],['creatives','Creatives'],['drafts','Drafts']]) {
+    for (const [type,label] of [['sponsors','Sponsors'],['campaigns','Campaigns'],['creatives','Ad creatives'],['drafts','Drafts']]) {
       const tab = node('button',label); tab.type = 'button'; tab.onclick = () => switchArchive(type); archiveTabs.append(tab);
     }
     const stats = document.querySelector('.stats'); stats?.parentNode?.insertBefore(archiveTabs,stats);
@@ -1420,13 +1274,21 @@ function render() {
   archiveTabs.hidden = !archiveMode;
   $('tab-media').setAttribute('aria-pressed', String(section === 'media' && !archiveMode));
   if (section === 'media') { renderMediaLibrary(); return; }
-  if (archiveMode) for (const tab of archiveTabs.children) tab.setAttribute('aria-pressed',String(tab.textContent === ({sponsors:'Sponsors',campaigns:'Campaigns',creatives:'Creatives',drafts:'Drafts'})[section]));
-  const titles = {campaigns:'Campaigns',creatives:'Creatives',sponsors:'Sponsors',drafts:'Drafts'};
+  if (archiveMode) for (const tab of archiveTabs.children) tab.setAttribute('aria-pressed',String(tab.textContent === ({sponsors:'Sponsors',campaigns:'Campaigns',creatives:'Ad creatives',drafts:'Drafts'})[section]));
+  const titles = {campaigns:'Campaigns',creatives:'Ad creatives',sponsors:'Sponsors',drafts:'Drafts'};
   $('browse-title').textContent = archiveMode ? 'Archive · ' + titles[section] : titles[section];
   $('browse-description').textContent = archiveMode ? 'Archived records are kept here separately from active work.' : section === 'drafts' ? 'Continue saved work without changing ad delivery.' : section === 'campaigns' ? 'Manage campaigns and the ads within them.' : section === 'creatives' ? 'Manage the ads within your campaigns.' : 'Inspect sponsor records and their campaigns.';
   $('library-search').placeholder = 'Search ' + titles[section].toLowerCase() + ' by name or ID';
-  sectionStat();
-  createButtons();
+  $('campaign-count').textContent = String(catalog.campaigns.length);
+  $('creative-count').textContent = String(catalog.creatives.length);
+  $('draft-count').textContent = String(drafts.length);
+  $('campaign-subtotal').textContent = catalog.campaigns.filter(row => row.enabled && !row.archived).length + ' enabled · ' + catalog.campaigns.filter(row => row.archived).length + ' archived';
+  $('creative-subtotal').textContent = catalog.creatives.filter(row => row.enabled && row.approved && !row.archived).length + ' approved and enabled';
+  $('draft-subtotal').textContent = 'Not served to users';
+  document.querySelectorAll('.stats .stat').forEach((card,index) => card.classList.toggle('current',!archiveMode && ['campaigns','creatives','drafts'][index] === section));
+  $('guide-sponsor-status').textContent = catalog.sponsors.filter(row => row.enabled && !row.archived).length + ' enabled';
+  $('guide-campaign-status').textContent = catalog.campaigns.filter(row => row.enabled && row.approved && !row.archived).length + ' active';
+  $('guide-creative-status').textContent = catalog.creatives.filter(row => row.enabled && row.approved && !row.archived).length + ' active';
   $('record-status').disabled = archiveMode;
   $('tab-archive').setAttribute('aria-pressed',String(archiveMode));
   $('tab-drafts').setAttribute('aria-pressed',String(section === 'drafts' && !archiveMode));
@@ -1445,7 +1307,7 @@ function render() {
 }
 function renderMediaLibrary() {
   archiveMode = false;
-  sectionStat(); createButtons();
+  document.querySelectorAll('.stats .stat.current').forEach(card => card.classList.remove('current'));
   $('browse-title').textContent = 'Media library';
   $('browse-description').textContent = 'Private creative files organized by sponsor and folder.';
   $('library-search').placeholder = 'Search media by filename or ID';
@@ -1486,6 +1348,7 @@ function renderMediaLibrary() {
   const create = node('button','Create folder'); create.type = 'submit'; form.append(sponsor,nameInput,parent,create);
   const status = node('p',undefined,'muted'); form.onsubmit = async event => { event.preventDefault(); if (!sponsor.value) { status.textContent = 'Choose a sponsor first.'; return; } create.disabled = true; status.textContent = 'Creating folder…'; try { const result = await createMediaFolder({name:nameInput.value.trim(),sponsor_id:sponsor.value,parent_id:parent.value || null}); mediaLibrary.folders.push(result.data.folder); nameInput.value = ''; sponsor.dispatchEvent(new Event('change')); status.textContent = 'Folder created.'; renderMediaLibrary(); } catch { status.textContent = 'Folder could not be created. Check your access and try again.'; } finally { create.disabled = false; } };
   panel.append(form,status); const list = node('ul'); for (const folder of mediaLibrary.folders) { const li = node('li',folder.name + (folder.parent_id ? ' (subfolder)' : '') + ' · ' + (catalog.sponsors.find(row => row.id === folder.sponsor_id)?.name || folder.sponsor_id)); list.append(li); } panel.append(list); $('details').append(panel);
+  $('campaign-count').textContent = String(catalog.campaigns.length); $('creative-count').textContent = String(catalog.creatives.length); $('draft-count').textContent = String(drafts.length);
 }
 async function load() {
   if (!user) return;
@@ -1623,57 +1486,20 @@ function editField(parent, key, value, choices = null) {
       const wrap = node('label'); wrap.append(input,document.createTextNode(text)); control.append(wrap); return input;
     });
     read = () => inputs.filter(input => input.checked).map(input => input.value);
-  } else if (key === 'button_color') {
-    // A brand colour for the main button; blank uses the standard navy.
-    control = node('div',undefined,'colour-field'); control.id = id;
-    const picker = node('input'), text = node('input');
-    picker.type = 'color'; picker.value = value || BUTTON_DEFAULT; picker.setAttribute('aria-label','Pick button colour');
-    text.maxLength = 7; text.placeholder = BUTTON_DEFAULT + ' (standard)'; text.value = value || ''; text.setAttribute('aria-label','Button colour code');
-    picker.oninput = () => { text.value = picker.value.toUpperCase(); };
-    text.oninput = () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) picker.value = text.value; };
-    control.append(picker,text);
-    read = () => text.value.trim() ? text.value.trim().toUpperCase() : null;
-  } else if (key === 'module' && parent.classList.contains('targeting-grid')) {
-    // Campaigns can target several modules of one exam. Nothing ticked means all modules.
-    box.classList.add('wide');
-    control = node('div',undefined,'choices module-choices'); control.id = id; control.setAttribute('role','group');
-    label.id = id + '-label'; control.setAttribute('aria-labelledby',label.id); label.removeAttribute('for');
-    const chosen = value == null ? [] : [value].flat();
-    const hint = node('p','Choose an exam first to pick modules. With no exam, the campaign covers all modules.','field-help module-hint');
-    control.append(hint);
-    const known = Object.entries(MODULES).flatMap(([exam,list]) => list.map(([option,text]) => [option,text,exam]));
-    for (const existing of chosen) if (!known.some(([option]) => option === existing)) known.push([existing,existing + ' (not used by the app)','']);
-    const inputs = known.map(([option,text,exam]) => {
-      const input = node('input'); input.type = 'checkbox'; input.value = option; input.checked = chosen.includes(option);
-      const wrap = node('label'); wrap.dataset.exam = exam; wrap.append(input,document.createTextNode(text.replace(/^(EMIGS|FLS) /,''))); control.append(wrap); return input;
-    });
-    // One module is stored as text, several as a list, none as "all modules".
-    read = () => { const ticked = inputs.filter(input => input.checked && !input.parentElement.hidden).map(input => input.value);
-      return ticked.length === 0 ? null : ticked.length === 1 ? ticked[0] : ticked; };
-  } else if (['placement','exam','module'].includes(key)) {
-    // Dropdowns use the exact values the app sends; blank exam or module means "all".
+  } else if (key === 'display_format') {
     control = node('select');
-    control.append(new Option(({placement:'Choose a placement',exam:'All exams',module:'All modules'})[key],''));
-    if (key === 'module') for (const [exam,label] of EXAMS) {
-      const group = node('optgroup'); group.label = label; group.dataset.exam = exam;
-      for (const [option,text] of MODULES[exam]) group.append(new Option(text,option));
-      control.append(group);
-    } else for (const [option,text] of key === 'placement' ? PLACEMENTS : EXAMS) control.append(new Option(text,option));
-    if (value != null && !Array.from(control.options).some(option => option.value === String(value))) control.append(new Option(String(value) + ' (not used by the app)',String(value)));
-    control.value = value == null ? '' : String(value);
-    read = () => control.value === '' ? null : control.value;
-  } else if (choices || ['exclusive','video_muted_by_default','media_type','display_format'].includes(key)) {
-    control = node('select');
-    control.append(new Option(({media_type:'Choose a media type',display_format:'Choose a display format'})[key] || 'Not set',''));
-    if (key === 'display_format') choices = [['square','Square'],['fullscreen','Fullscreen']];
+    control.append(new Option('Square','square'),new Option('Fullscreen','fullscreen'));
+    control.value = value ?? 'square';
+    read = () => value == null && control.value === 'square' ? null : control.value;
+  } else if (choices || ['exclusive','video_muted_by_default','media_type'].includes(key)) {
+    control = node('select'); control.append(new Option('Not set',''));
     const options = choices || (key === 'media_type' ? [['image','Image'],['video','Video']] : [['true','Yes'],['false','No']]);
     for (const [option,text] of options) control.append(new Option(text,option));
     if (value != null && !Array.from(control.options).some(option => option.value === String(value))) control.append(new Option(String(value) + ' (not in current catalog)',String(value)));
-    // Video is muted by default unless someone chooses otherwise.
-    control.value = value == null ? (key === 'video_muted_by_default' ? 'true' : '') : String(value);
+    control.value = value == null ? '' : String(value);
     read = () => control.value === '' ? null : ['exclusive','video_muted_by_default'].includes(key) ? control.value === 'true' : control.value;
   } else {
-    control = node(['body_text','disclaimer_text','warning_text'].includes(key) ? 'textarea' : 'input');
+    control = node(['body_text','disclaimer_text'].includes(key) ? 'textarea' : 'input');
     if (['start_at','end_at'].includes(key)) {
       control.type = 'datetime-local'; control.step = '0.001'; control.value = localDate(value);
       const original = control.value;
@@ -1689,40 +1515,7 @@ function editField(parent, key, value, choices = null) {
   }
   if (!control.id) control.id = id;
   box.append(control); parent.append(box);
-  if (key === 'module') linkExamAndModule(parent);
   return read;
-}
-// Show only the chosen exam's modules; clear a module that belongs to a different exam.
-function linkExamAndModule(parent) {
-  const exam = parent.querySelector(':scope > .field-exam select'), checklist = parent.querySelector(':scope > .field-module .module-choices');
-  if (exam && checklist) {
-    // Show only the chosen exam's modules; untick any from another exam.
-    const filter = () => {
-      for (const wrap of checklist.querySelectorAll('label')) {
-        const on = !!exam.value && (wrap.dataset.exam === exam.value || (!wrap.dataset.exam && wrap.querySelector('input').checked));
-        wrap.hidden = !on; if (!on) wrap.querySelector('input').checked = false;
-      }
-      checklist.querySelector('.module-hint').hidden = !!exam.value;
-    };
-    exam.addEventListener('change',filter); filter(); return;
-  }
-  const module = parent.querySelector(':scope > .field-module select');
-  if (!exam || !module) return;
-  const groups = [...module.querySelectorAll('optgroup')];
-  const filter = () => {
-    const current = module.value;
-    for (const group of groups) group.remove();
-    for (const group of groups) if (!exam.value || group.dataset.exam === exam.value) module.append(group);
-    // "All exams" means all modules too, so a module is only kept while its specialty is chosen.
-    module.value = exam.value && [...module.options].some(option => option.value === current) ? current : '';
-  };
-  exam.addEventListener('change',filter);
-  // A module always belongs to a specialty: picking one under "All exams" selects its specialty.
-  module.addEventListener('change',() => {
-    const owner = module.selectedOptions[0]?.parentElement?.dataset?.exam;
-    if (owner && exam.value !== owner) { exam.value = owner; filter(); }
-  });
-  filter();
 }
 function editList(parent, key, values) {
   const box = node('fieldset',undefined,'wide'); box.append(node('legend',labels[key]));
@@ -1780,30 +1573,12 @@ function openEditor(draft) {
     grid.append(node('p','Rotation weight applies within a campaign, not to its exposure share.','wide field-help'));
     for (const [title,subtitle,keys] of [
       ['Copy','Headline, body, button and link',['eyebrow_text','headline','body_text','disclaimer_text','cta_text','click_url']],
-      ['Button and safety information','Button colour, boxed warning or safety link',['button_color','warning_title','warning_text','safety_link_text','safety_link_url']]
+      ['Media links','Format, type, links and mute setting',['display_format','media_type','video_muted_by_default','image_url','video_url','video_poster_image_url']]
     ]) {
       const panel = disclosure(title,subtitle,keys.length + ' fields');
       const content = node('div',undefined,'field-grid'); panel.append(content); root.append(panel);
       for (const key of keys) parents[key] = content;
-      if (keys.includes('warning_title')) {
-        // The bottom of the ad shows nothing, a boxed warning, or a safety-information button.
-        panel.classList.add('safety-section');
-        const box = node('div',undefined,'editor-field wide'), label = node('label','Bottom of the ad'), choose = node('select');
-        choose.id = 'safety-mode'; label.htmlFor = choose.id;
-        choose.append(new Option('Nothing','none'),new Option('Boxed warning','warning'),new Option('Safety information button','safety'));
-        const f = draft.fields;
-        choose.value = f.warning_title || f.warning_text ? 'warning' : f.safety_link_url || f.safety_link_text ? 'safety' : 'none';
-        box.append(label,choose); content.append(box);
-      }
     }
-    const media = disclosure('Media','Format, type and files','');
-    media.classList.add('media-section'); media.open = true;
-    const content = node('div',undefined,'field-grid'); media.append(content); root.append(media);
-    for (const key of ['display_format','media_type','video_muted_by_default']) parents[key] = content;
-    // Published file links are kept and sent unchanged, but are not typed by hand.
-    const links = node('div'); links.hidden = true; media.append(links);
-    for (const key of ['image_url','video_url','video_poster_image_url']) parents[key] = links;
-    parents.mediaSection = media;
   }
   for (const key of fields[type].filter(key => !['approved','enabled'].includes(key))) {
     const choices = key === 'sponsor_id' ? catalog.sponsors.map(row => [row.id,row.name || row.id]) :
@@ -1811,23 +1586,9 @@ function openEditor(draft) {
     const parent = parents[key] || grid;
     readers.push([key,['share_schedule','creative_overrides'].includes(key) ? editList(parent,key,draft.fields[key]) : editField(parent,key,draft.fields[key],choices)]);
   }
-  editorRead = () => {
-    const values = Object.fromEntries(readers.map(([key,read]) => [key,read()]));
-    if (editor.kind !== 'creative') return values;
-    // Only the chosen bottom section is kept: a boxed warning or a safety link, never both.
-    const mode = $('safety-mode')?.value || 'none';
-    if (mode !== 'warning') values.warning_title = values.warning_text = null;
-    if (mode !== 'safety') values.safety_link_text = values.safety_link_url = null;
-    // One source per media slot: an uploaded file replaces the published link, and
-    // links for slots the chosen media type does not use are cleared.
-    const used = values.media_type === 'image' ? ['image'] : values.media_type === 'video' ? ['video','poster'] : null;
-    for (const [slot,key] of Object.entries(MEDIA_SLOTS)) {
-      if (editor.fields.media_assets[slot] || pendingMedia[slot] || (used && !used.includes(slot))) values[key] = null;
-      else if (values[key] == null && publishedLink(slot)) values[key] = publishedLink(slot);
-    }
-    return {...values, media_assets:{...editor.fields.media_assets}};
-  };
-  if (draft.kind === 'creative') uploadControls(parents.mediaSection);
+  editorRead = () => ({...Object.fromEntries(readers.map(([key,read]) => [key,read()])),
+    ...(editor.kind === 'creative' ? {media_assets:{...editor.fields.media_assets}} : {})});
+  if (draft.kind === 'creative') uploadControls();
   $('editor-title').tabIndex = -1; $('editor-title').focus();
 }
 function clearMediaPreview() {
@@ -1843,80 +1604,30 @@ function disclosure(title,subtitle,count) {
   summary.append(heading,node('span',count,'disclosure-count')); box.append(summary); return box;
 }
 function adPreviewScreen() {
-  // Mirrors the app: "Supported by", sponsor card, media card, body, main button, Keep Learning, bottom section.
   const screen = node('div',undefined,'phone-screen ad-preview-screen');
   const ad = node('div',undefined,'ad-preview');
-  ad.append(node('span','5','ad-preview-counter'),node('p','Supported by','ad-preview-supported'));
-  const sponsor = node('div',undefined,'ad-preview-sponsor'); sponsor.dataset.adSponsor = '';
+  ad.append(node('span','5','ad-preview-counter'));
+  for (const [field,tag] of [['eyebrow_text','p'],['headline','h3']]) {
+    const text = node(tag,undefined,'ad-preview-' + field); text.dataset.adCopy = field; ad.append(text);
+  }
   const media = node('div',undefined,'ad-preview-media');
   media.setAttribute('aria-label','Saved creative media');
-  const body = node('p',undefined,'ad-preview-body_text'); body.dataset.adCopy = 'body_text';
-  const cta = node('p',undefined,'ad-preview-cta_text'); cta.dataset.adCopy = 'cta_text';
-  const keep = node('p','Keep Learning','ad-preview-keep');
-  const warning = node('div',undefined,'ad-preview-warning'); warning.dataset.adWarning = '';
-  warning.append(node('strong'),node('span'));
-  const safety = node('div',undefined,'ad-preview-safety'); safety.dataset.adSafety = '';
-  ad.append(sponsor,media,body,cta,keep,warning,safety);
+  ad.append(media);
+  for (const field of ['body_text','cta_text','disclaimer_text']) {
+    const text = node('p',undefined,'ad-preview-' + field); text.dataset.adCopy = field; ad.append(text);
+  }
   screen.append(ad); return {screen,media};
-}
-// The parent campaign's sponsor: its name, and its uploaded logo once loaded.
-let previewSponsor = {id:null,name:'',logo:null};
-async function loadPreviewSponsor(campaignId) {
-  const campaign = catalog?.campaigns.find(row => row.id === campaignId);
-  const sponsor = campaign && catalog.sponsors.find(row => row.id === campaign.sponsor_id);
-  if (!sponsor) { previewSponsor = {id:null,name:'',logo:null}; return; }
-  if (previewSponsor.id === sponsor.id) return;
-  previewSponsor = {id:sponsor.id,name:sponsor.name || '',logo:null,onWhite:sponsor.logo_on_white !== false,background:sponsor.logo_background || '#FFFFFF'};
-  if (!isUploadedLogo(sponsor.logo_url)) { if (sponsor.logo_url && safeUrl(sponsor.logo_url)) previewSponsor.logo = sponsor.logo_url; return; }
-  try {
-    const data = (await requestPublishedPreview({sponsor_id:sponsor.id})).data, url = new URL(data?.url);
-    if (previewSponsor.id === sponsor.id && data.sponsor_id === sponsor.id && url.origin + url.pathname === sponsor.logo_url) previewSponsor.logo = url.href;
-  } catch { /* The sponsor name is shown instead. */ }
-  if (previewSponsor.id === sponsor.id) syncAdPreview();
 }
 function syncAdPreview() {
   if (editor?.kind !== 'creative') return;
   const copy = editorRead();
   for (const text of document.querySelectorAll('[data-ad-copy]')) {
     const value = copy[text.dataset.adCopy] || '';
-    text.textContent = value;
+    text.textContent = value + (value && text.dataset.adCopy === 'cta_text' ? ' \u2192' : '');
     text.hidden = !value.trim();
-    if (text.dataset.adCopy === 'cta_text') text.style.background = /^#[0-9a-f]{6}$/i.test(copy.button_color || '') ? copy.button_color : BUTTON_DEFAULT;
   }
-  loadPreviewSponsor(copy.campaign_id);
-  for (const card of document.querySelectorAll('[data-ad-sponsor]')) {
-    card.classList.toggle('no-card', previewSponsor.onWhite === false);
-    card.style.background = previewSponsor.onWhite === false ? '' : (previewSponsor.background || '#FFFFFF');
-    const rgb = parseInt((previewSponsor.background || '#FFFFFF').slice(1),16);
-    const dark = 0.299 * (rgb >> 16 & 255) + 0.587 * (rgb >> 8 & 255) + 0.114 * (rgb & 255) < 150;
-    card.style.color = previewSponsor.onWhite !== false && dark ? '#fff' : '';
-    if (previewSponsor.logo) {
-      if (card.querySelector('img')?.src !== previewSponsor.logo) {
-        const image = node('img'); image.src = previewSponsor.logo; image.alt = previewSponsor.name + ' logo'; image.referrerPolicy = 'no-referrer';
-        card.replaceChildren(image);
-      }
-    } else card.replaceChildren(node('span',previewSponsor.name || 'Sponsor logo'));
-  }
-  for (const box of document.querySelectorAll('[data-ad-warning]')) {
-    box.hidden = !(copy.warning_title || copy.warning_text);
-    box.children[0].textContent = copy.warning_title || ''; box.children[1].textContent = copy.warning_text || '';
-  }
-  for (const box of document.querySelectorAll('[data-ad-safety]')) {
-    box.hidden = !copy.safety_link_url && !copy.safety_link_text;
-    box.textContent = copy.safety_link_text || SAFETY_DEFAULT;
-  }
-  const mode = $('safety-mode')?.value || 'none';
-  for (const key of ['warning_title','warning_text']) { const field = document.querySelector('.safety-section .field-' + key); if (field) field.hidden = mode !== 'warning'; }
-  for (const key of ['safety_link_text','safety_link_url']) { const field = document.querySelector('.safety-section .field-' + key); if (field) field.hidden = mode !== 'safety'; }
-  const safetyText = document.querySelector('.safety-section .field-safety_link_text input'); if (safetyText) safetyText.placeholder = SAFETY_DEFAULT;
-  const type = copy.media_type, used = type === 'image' ? ['image'] : type === 'video' ? ['video','poster'] : ['image','video','poster'];
-  const mute = document.querySelector('.media-section .field-video_muted_by_default'); if (mute) mute.hidden = type !== 'video';
-  for (const tab of document.querySelectorAll('.media-section .media-tabs button[data-slot]')) tab.hidden = !used.includes(tab.dataset.slot);
-  const panes = [...document.querySelectorAll('.media-section .upload-layout[data-slot]')];
-  if (panes.length && panes.every(pane => pane.hidden || !used.includes(pane.dataset.slot))) document.querySelector('.media-section .media-tabs button[data-slot="' + used[0] + '"]')?.click();
-  // The app shows square unless fullscreen is chosen.
-  const fullscreen = copy.display_format === 'fullscreen';
-  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('fullscreen-format', fullscreen);
+  const format = copy.display_format === 'square' ? 'square' : 'fullscreen';
+  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('square-format', format === 'square');
 }
 function showLocalMedia(file, slot, player) {
   if (localPreviewUrls[slot]) URL.revokeObjectURL(localPreviewUrls[slot]);
@@ -1925,38 +1636,25 @@ function showLocalMedia(file, slot, player) {
   if (slot === 'video') { media.muted = true; media.autoplay = true; media.loop = true; media.playsInline = true; }
   media.alt = file.name; player.append(media);
 }
-const MEDIA_SLOTS = {image:'image_url', video:'video_url', poster:'video_poster_image_url'};
-// The creative's current published file for a slot (the live record first, then the draft's copy).
-function publishedLink(slot) {
-  const record = editor?.target_id && catalog?.creatives.find(row => row.id === editor.target_id);
-  return record?.[MEDIA_SLOTS[slot]] || editor?.fields?.[MEDIA_SLOTS[slot]] || null;
-}
-// Which file a slot uses right now, in plain words.
-function mediaSource(slot) {
-  if (pendingMedia[slot]) return 'New file chosen. Save draft to upload it.';
-  if (editor.fields.media_assets[slot]) return editor.target_id ? 'New uploaded file. It replaces the published file when you publish.' : 'Uploaded file attached to this draft.';
-  if (publishedLink(slot)) return 'Using the published file. Upload a new file to replace it.';
-  return 'No file yet. Upload one below.';
-}
-function uploadControls(box) {
-  box.append(node('p',editor.id ? 'Upload a file, then save the draft to attach it.' :
+function uploadControls() {
+  const box = disclosure('Private draft media','Image, video and video cover','3 uploads');
+  box.append(node('p',editor.id ? 'Upload a file, then save the draft to attach it. Existing uploaded files are kept; replacing an attachment does not delete files.' :
     'Choose your files now. Save draft will upload and attach them.','field-help'));
-  const tabs = node('nav',undefined,'media-tabs'); tabs.setAttribute('aria-label','Media files');
+  const tabs = node('nav',undefined,'media-tabs'); tabs.setAttribute('aria-label','Private media slots');
   const zone = node('div',undefined,'draft-list'), slots = [], buttons = []; box.append(tabs);
   for (const [slot,title] of [['image','Creative image'],['video','Creative video'],['poster','Video cover image']]) {
     const wrap = node('div',undefined,'upload-layout'), id = 'upload-' + slot;
-    wrap.hidden = slot !== 'image'; wrap.dataset.slot = slot; slots.push(wrap);
-    const tab = node('button',title); tab.type = 'button'; tab.setAttribute('aria-pressed',String(slot === 'image')); tab.dataset.slot = slot;
-    tab.onclick = () => { slots.forEach(pane => pane.hidden = pane !== wrap); buttons.forEach(button => button.setAttribute('aria-pressed',String(button === tab))); autoPreview(wrap); };
+    wrap.hidden = slot !== 'image'; slots.push(wrap);
+    const tab = node('button',title); tab.type = 'button'; tab.setAttribute('aria-pressed',String(slot === 'image'));
+    tab.onclick = () => { slots.forEach(pane => pane.hidden = pane !== wrap); buttons.forEach(button => button.setAttribute('aria-pressed',String(button === tab))); };
     buttons.push(tab); tabs.append(tab);
     const label = node('label',title); label.htmlFor = id;
     const file = node('input'); file.id = id; file.type = 'file'; file.accept = slot === 'video' ? 'video/mp4' : 'image/jpeg,image/png,image/webp';
     file.disabled = false;
     const help = node('p',slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB','field-help');
-    const status = node('p',mediaSource(slot),'muted'); status.setAttribute('role','status');
+    const status = node('p',editor.fields.media_assets[slot] ? 'A private file is attached to this draft.' : 'No private file attached.','muted'); status.setAttribute('role','status');
     const progress = node('progress'); progress.max = 100; progress.value = 0; progress.hidden = true; progress.setAttribute('aria-label',title + ' upload progress');
-    const preview = node('button','Show in preview','secondary'); preview.type = 'button';
-    preview.hidden = !editor.fields.media_assets[slot] && !(editor.target_id && publishedLink(slot));
+    const preview = node('button','Preview saved file','secondary'); preview.type = 'button'; preview.hidden = !editor.fields.media_assets[slot];
     const removeSaved = node('button','Remove saved file','danger'); removeSaved.type = 'button'; removeSaved.hidden = !editor.fields.media_assets[slot];
     const {screen,media:player} = adPreviewScreen();
     const phone = node('div',undefined,'phone-frame ad-preview-frame'); phone.append(screen);
@@ -1983,36 +1681,12 @@ function uploadControls(box) {
       status.textContent = selectedFile.name + ' selected. Save draft to upload and attach it.';
       showLocalMedia(selectedFile,slot,player); syncAdPreview();
     };
-    preview.onclick = () => editor.fields.media_assets[slot] ? previewMedia(slot,preview,status,player) : publishedDraftPreview(slot,preview,status,player);
-    wrap.autoPreview = () => { if (!preview.hidden && !player.children.length && !dirty && !draftBusy) preview.click(); };
+    preview.onclick = () => previewMedia(slot,preview,status,player);
     removeSaved.onclick = () => removeSavedMedia(slot,removeSaved,preview,status,player);
-    controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with the current file. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
+    controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with saved media. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
     wrap.append(controls,phone); zone.append(wrap);
   }
-  box.append(zone); syncAdPreview();
-  autoPreview(slots.find(pane => !pane.hidden));
-}
-function autoPreview(pane) { pane?.autoPreview?.(); }
-// Show the creative's current published file in the draft preview (no ad display is recorded).
-async function publishedDraftPreview(slot,button,status,player) {
-  const original = publishedLink(slot);
-  if (!editor?.target_id || !original || !user || draftBusy) return;
-  const current = editor, run = generation, uid = user.uid;
-  const active = () => editor === current && generation === run && user?.uid === uid;
-  button.disabled = true; status.textContent = 'Loading the published file\u2026';
-  try {
-    const data = (await requestPublishedPreview({creative_id:current.target_id,slot})).data, url = new URL(data?.url);
-    if (!active()) return;
-    if (data.environment !== config.environment || data.creative_id !== current.target_id || data.slot !== slot ||
-        data.is_preview !== true || data.display_recorded !== false || !safeUrl(url.href) ||
-        url.origin + url.pathname !== original || !url.searchParams.has('X-Goog-Signature')) throw Error('Invalid preview');
-    const media = node(slot === 'video' ? 'video' : 'img');
-    media.src = url.href; media.referrerPolicy = 'no-referrer';
-    if (slot === 'video') { media.controls = true; media.muted = true; media.playsInline = true; } else media.alt = 'Published creative media';
-    player.replaceChildren(media); status.textContent = mediaSource(slot);
-  } catch (error) {
-    if (active()) status.textContent = 'The published file could not be shown' + (error?.code ? ' (' + String(error.code).replace(/^functions\//,'') + ')' : '') + '. ' + mediaSource(slot);
-  } finally { if (active()) button.disabled = false; }
+  box.append(zone); $('editor-fields').append(box); syncAdPreview();
 }
 async function removeSavedMedia(slot,removeButton,preview,status,player) {
   const assetId = editor?.fields?.media_assets?.[slot];
@@ -2027,9 +1701,8 @@ async function removeSavedMedia(slot,removeButton,preview,status,player) {
     const result = response.data;
     if (result.environment !== config.environment || !result.draft?.id || result.draft.id !== current.id) throw Error('Invalid removal response');
     editor = structuredClone(result.draft); editor.fields.media_assets ||= {}; dirty = false;
-    clearMediaPreview(); player.replaceChildren(); removeButton.hidden = true;
-    preview.hidden = !(editor.target_id && publishedLink(slot));
-    status.textContent = 'Uploaded file removed. ' + mediaSource(slot);
+    clearMediaPreview(); player.replaceChildren(); preview.hidden = true; removeButton.hidden = true;
+    status.textContent = 'Saved file removed. Save a new file only if you want to attach one.';
     invalidateReview(); mediaLock(false);
   } catch (error) {
     if (active()) status.textContent = 'The saved file could not be removed. Refresh the draft and try again.';
@@ -2102,7 +1775,7 @@ async function previewMedia(slot,button,status,player) {
     url.searchParams.set('draft_id',current.id); url.searchParams.set('slot',slot);
     const response = await fetch(url,{headers:{Authorization:'Bearer ' + token,'X-Firebase-AppCheck':attestation.token},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
     if (!active()) return;
-    if (!response.ok) throw Object.assign(Error('Preview unavailable'),{status:response.status});
+    if (!response.ok) throw Error('Preview unavailable');
     const blob = await response.blob(); if (!active()) return;
     const allowed = slot === 'video' ? ['video/mp4'] : ['image/jpeg','image/png','image/webp'];
     if (!allowed.includes(blob.type) || blob.size > (slot === 'video' ? 50 : 10)*1024*1024) throw Error('Invalid media');
@@ -2113,9 +1786,8 @@ async function previewMedia(slot,button,status,player) {
     element.dataset.draftPreview = '';
     if (slot === 'video') { element.controls = true; element.muted = true; element.playsInline = true; } else element.alt = 'Private creative preview';
     player.replaceChildren(element); status.textContent = 'Private preview loaded. This does not serve an ad or record an impression.';
-  } catch (error) {
-    if (active()) status.textContent = 'Preview could not load (' + (error?.status ? 'server answered ' + error.status :
-      error?.message === 'Invalid media' ? 'unsupported file' : 'the preview service could not be reached') + '). Refresh the library and try again.';
+  } catch {
+    if (active()) status.textContent = 'Preview could not load. Check your connection and staff access, then try again.';
   } finally { if (active()) mediaLock(false); }
 }
 
@@ -2386,7 +2058,7 @@ async function publishEditor() {
       : catalog.campaigns.find(row => row.id === values.campaign_id);
     const summary = [values.name, parent?.name || '',
       'Starts: ' + display('start_at', values.start_at) + '\nEnds: ' + display('end_at', values.end_at),
-      'Targeting: ' + [values.exam || parent?.exam, [values.module || parent?.module].flat().join(', '), ...(values.platforms || [])].filter(Boolean).join(', '),
+      'Targeting: ' + [values.exam || parent?.exam, values.module || parent?.module, ...(values.platforms || [])].filter(Boolean).join(', '),
       'Publish these settings paused? The record will be Approved: No and Enabled: No until it is approved and delivery is started from its detail panel.',
       ...review.issues.filter(i => i.severity === 'warning').map(i => i.message)].filter(Boolean).join('\n\n');
     if (!window.confirm(summary)) { $('draft-status').textContent = 'Draft saved. Publishing cancelled.'; return; }
@@ -2426,13 +2098,6 @@ $('sponsor-create-close').textContent = 'Cancel';
 $('new-sponsor').onclick = openSponsorCreate;
 $('sponsor-create-form').onsubmit = event => { event.preventDefault(); createSponsor(); };
 $('sponsor-create-form').oninput = sponsorCreateInvalidate;
-$('sponsor-create-logo-white').addEventListener('change',() => { $('sponsor-create-bg-label').hidden = !$('sponsor-create-logo-white').checked; });
-$('sponsor-create-bg-picker').addEventListener('input',() => { $('sponsor-create-bg').value = $('sponsor-create-bg-picker').value.toUpperCase(); });
-$('sponsor-create-bg').addEventListener('input',() => { const v = $('sponsor-create-bg').value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) $('sponsor-create-bg-picker').value = v; });
-$('sponsor-create-logo').addEventListener('change',() => {
-  const file = $('sponsor-create-logo').files?.[0]; showLocalLogo(file,$('sponsor-create-logo-preview'));
-  if (file && logoProblem(file)) $('sponsor-create-status').textContent = logoProblem(file);
-});
 $('sponsor-create-form').onchange = sponsorCreateInvalidate;
 $('sponsor-create-close').onclick = () => {
   if (sponsorCreateBusy) return;
@@ -2440,6 +2105,9 @@ $('sponsor-create-close').onclick = () => {
 };
 $('new-campaign').onclick = () => openEditor({kind:'campaign',target_id:null,fields:{}});
 $('new-creative').onclick = () => openEditor({kind:'creative',target_id:null,fields:{}});
+$('guide-sponsor').onclick = () => { switchSection('sponsors'); openSponsorCreate(); };
+$('guide-campaign').onclick = () => { switchSection('campaigns'); $('new-campaign').click(); };
+$('guide-creative').onclick = () => { switchSection('creatives'); $('new-creative').click(); };
 $('tab-drafts').onclick = () => switchSection('drafts');
 $('reload-draft').onclick = () => {
   if (editor?.id && !draftBusy && (!dirty || window.confirm('Discard your unsaved changes and load the latest saved version?'))) readDraft(editor.id,$('reload-draft'));
