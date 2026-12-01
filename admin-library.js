@@ -1920,13 +1920,14 @@ function syncAdPreview() {
   const fullscreen = copy.display_format === 'fullscreen';
   for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('fullscreen-format', fullscreen);
 }
-// Square ads show every picture and video as a fixed square; anything else is cropped to fit.
+// Square-format ads show pictures and videos in a fixed area about 5:4 (wider than tall); other shapes are trimmed.
 function squareNote(media, status) {
   if (!status) return;
   const check = () => {
     const w = media.naturalWidth || media.videoWidth, h = media.naturalHeight || media.videoHeight;
-    if (w && h && Math.abs(w - h) / Math.max(w, h) > 0.02 && !status.textContent.includes('not square'))
-      status.textContent += ' This file is not square (' + w + ' × ' + h + '), so square ads crop its edges. 1080 × 1080 is recommended.';
+    const ratio = w / h;
+    if (w && h && (ratio < 1.15 || ratio > 1.4) && !status.textContent.includes('will be trimmed'))
+      status.textContent += ' This file is ' + w + ' × ' + h + ', so its edges will be trimmed to fit square-format ads. 1350 × 1080 (5:4) is recommended.';
   };
   media.addEventListener(media.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', check, {once:true});
 }
@@ -1964,7 +1965,7 @@ function uploadControls(box) {
     const label = node('label',title); label.htmlFor = id;
     const file = node('input'); file.id = id; file.type = 'file'; file.accept = slot === 'video' ? 'video/mp4' : 'image/jpeg,image/png,image/webp';
     file.disabled = false;
-    const help = node('p',(slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB') + ' \u00b7 square ads: 1080 \u00d7 1080 recommended','field-help');
+    const help = node('p',(slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB') + ' \u00b7 square-format ads: 1350 \u00d7 1080 (5:4) recommended','field-help');
     const status = node('p',mediaSource(slot),'muted'); status.setAttribute('role','status');
     const progress = node('progress'); progress.max = 100; progress.value = 0; progress.hidden = true; progress.setAttribute('aria-label',title + ' upload progress');
     const preview = node('button','Show in preview','secondary'); preview.type = 'button';
