@@ -38,8 +38,101 @@ export function validateReport(data, request, environment = 'test') {
       platform: row.platform, displays: row.displays, clicks: row.clicks, continues: row.continues,
       safety_clicks: safetyClicks };
   });
-  return { ...data, rows, scope: headingScope };
+  // Breakdowns come back only when the request asks for them (campaign, creative and exam filters).
+  if (!('campaign' in request)) return { ...data, rows, scope: headingScope };
+  const filters = data.filters;
+  if (!filters || BREAKDOWN_FILTERS.some(key => filters[key] !== request[key])) throw new Error('Unreadable report.');
+  return { ...data, rows, scope: headingScope,
+    breakdowns: validateBreakdowns(data.breakdowns, request, headingScope.type === 'sponsor') };
 }
+
+// ── Breakdowns: exam, module, day, hour, weekday, and delivered vs. booked share ──
+const BREAKDOWN_FILTERS = ['campaign', 'creative', 'exam'];
+const COUNT_KEYS = ['displays', 'clicks', 'continues', 'safety_clicks'];
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Campaign, creative and exam filters to send with a report request. */
+export function breakdownRequest(creative = 'all', campaign = 'all', exam = 'all') {
+  if (creative !== 'all') {
+    // A creative option holds [campaign ID, creative ID] (see creativeKey).
+    const [campaignId, creativeId] = JSON.parse(creative);
+    return { campaign: campaignId, creative: creativeId, exam };
+  }
+  return { campaign, creative: 'all', exam };
+}
+
+const isText = value => typeof value === 'string' && value.trim() !== '' && value.length <= 200;
+const isCount = value => value === null || (Number.isSafeInteger(value) && value >= 0);
+const isRate = (value, max = 100) => value === null ||
+  (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max);
+
+function counts(row) {
+  if (!row || typeof row !== 'object') throw new Error('Unreadable breakdown.');
+  for (const key of COUNT_KEYS) if (!isCount(row[key])) throw new Error('Unreadable breakdown.');
+  // A click is counted when it happens, so near midnight (or the top of an hour) a click can land in
+  // the next period from its display; rates can then briefly pass 100%.
+  if (!isRate(row.click_rate, 10000) || !isRate(row.continue_rate, 10000) || !Array.isArray(row.hidden) ||
+      !row.hidden.every(key => COUNT_KEYS.includes(key))) throw new Error('Unreadable breakdown.');
+  return { displays: row.displays, clicks: row.clicks, continues: row.continues,
+    safety_clicks: row.safety_clicks, click_rate: row.click_rate, continue_rate: row.continue_rate,
+    hidden: [...row.hidden] };
+}
+
+function list(value, maximum) {
+  if (!Array.isArray(value) || value.length > maximum) throw new Error('Unreadable breakdown.');
+  return value;
+}
+
+export function validateBreakdowns(data, request, isSponsor) {
+  if (!data || typeof data !== 'object' || !Number.isSafeInteger(data.min_shown) || data.min_shown < 1)
+    throw new Error('Unreadable breakdown.');
+  const days = [];
+  for (let day = new Date(request.start_date + 'T00:00:00Z');
+       day <= new Date(request.end_date + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + 1)) {
+    days.push(day.toISOString().slice(0, 10));
+  }
+  const byDay = list(data.by_day, 31).map((row, index) => {
+    if (row.date !== days[index]) throw new Error('Unreadable breakdown.');
+    return { date: row.date, ...counts(row) };
+  });
+  if (byDay.length !== days.length) throw new Error('Unreadable breakdown.');
+  const byHour = list(data.by_hour, 24).map((row, index) => {
+    if (row.hour !== index) throw new Error('Unreadable breakdown.');
+    return { hour: row.hour, ...counts(row) };
+  });
+  const byWeekday = list(data.by_weekday, 7).map((row, index) => {
+    if (row.weekday !== WEEKDAYS[index]) throw new Error('Unreadable breakdown.');
+    return { weekday: row.weekday, ...counts(row) };
+  });
+  if (byHour.length !== 24 || byWeekday.length !== 7) throw new Error('Unreadable breakdown.');
+  const byExam = list(data.by_exam, 300).map(row => {
+    if (!isText(row.exam) || (request.exam !== 'all' && row.exam !== request.exam))
+      throw new Error('Unreadable breakdown.');
+    return { exam: row.exam, ...counts(row) };
+  });
+  const byModule = list(data.by_module, 300).map(row => {
+    if (!isText(row.exam) || !isText(row.module) || (request.exam !== 'all' && row.exam !== request.exam))
+      throw new Error('Unreadable breakdown.');
+    return { exam: row.exam, module: row.module, ...counts(row) };
+  });
+  const delivery = list(data.delivery, 200).map(row => {
+    if (!isText(row.campaign_id) || !isText(row.campaign_name) || !isCount(row.selections) ||
+        !isRate(row.delivered_share, 1000) ||
+        !(row.booked_share === null || (Number.isSafeInteger(row.booked_share) && row.booked_share >= 0 && row.booked_share <= 100)) ||
+        (request.campaign !== 'all' && row.campaign_id !== request.campaign) ||
+        (isSponsor ? 'requests' in row : !isCount(row.requests))) throw new Error('Unreadable breakdown.');
+    const result = { campaign_id: row.campaign_id, campaign_name: row.campaign_name.trim(),
+      selections: row.selections, delivered_share: row.delivered_share, booked_share: row.booked_share };
+    if (!isSponsor) result.requests = row.requests;
+    return result;
+  });
+  return { min_shown: data.min_shown, by_day: byDay, by_hour: byHour, by_weekday: byWeekday,
+    by_exam: byExam, by_module: byModule, delivery };
+}
+
+/** Counts from 1 to 9 arrive hidden (null) and show as "<10". */
+export const formatCount = (value, minimum = 10) => value === null ? `<${minimum}` : value.toLocaleString();
+export const formatRate = value => value === null ? '—' : value.toFixed(1) + '%';
 
 export function total(rows) {
   const result = rows.reduce((sum, row) => ({ displays: sum.displays + row.displays,
