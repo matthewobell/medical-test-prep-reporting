@@ -6,7 +6,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gst
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { reportingConfig as config } from './reporting-config.js';
 import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions,
-  breakdownRequest, formatCount, formatRate } from './report-model.mjs?v=5';
+  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName } from './report-model.mjs?v=6';
 
 const $ = id => document.getElementById(id);
 const heading = document.querySelector('.identity h1');
@@ -154,7 +154,8 @@ function render() {
   const when = new Date(report.fetched_at);
   const fetched = `${AP_MONTHS[when.getMonth()]} ${when.getDate()}, ${when.getFullYear()}, ` +
     new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(when);
-  $('period').textContent = `${formatDay(report.start_date)} through ${formatDay(report.end_date)} | UTC | Fetched ${fetched} (local time)`;
+  $('period').textContent = `${formatDay(report.start_date)} through ${formatDay(report.end_date)} | ` +
+    `${timeZoneName(report.timezone, when)} | Fetched ${fetched}`;
   $('dashboard-loading').hidden = true;
   $('report').hidden = false;
   $('dashboard-content').hidden = false;
@@ -244,7 +245,7 @@ function renderBreakdowns(b) {
   drawBars('day-bars', b.by_day, shortDay, minimum, item => b.by_day.indexOf(item) % every === 0);
   const hourLabel = (item, full) => {
     const h = item.hour % 12 || 12, suffix = item.hour < 12 ? 'a.m.' : 'p.m.';
-    return full ? `${h} ${suffix} UTC` : `${h}${item.hour < 12 ? 'a' : 'p'}`;
+    return full ? `${h} ${suffix}` : `${h}${item.hour < 12 ? 'a' : 'p'}`;
   };
   drawBars('hour-bars', b.by_hour, hourLabel, minimum, item => item.hour % 3 === 0);
   drawBars('weekday-bars', b.by_weekday, (item, full) => full ? item.weekday : item.weekday.slice(0, 3), minimum);
@@ -263,8 +264,10 @@ async function loadReport() {
   const user = currentUser, run = ++generation;
   // Keep the campaign, creative and exam choices across reloads; breakdowns follow them.
   const keep = { campaign: $('campaign').value, creative: $('creative').value, exam: $('exam').value };
-  const request = { ...dateRange(Number($('range').value)), platform: $('platform').value,
-    ...breakdownRequest(keep.creative, keep.campaign, keep.exam) };
+  // Every number is grouped into this viewer's own local days and hours
+  const zone = viewerTimeZone();
+  const request = { ...dateRange(Number($('range').value), new Date(), zone), platform: $('platform').value,
+    ...breakdownRequest(keep.creative, keep.campaign, keep.exam), timezone: zone };
   let reloadAll = false;
   clearReport(); $('sign-in-panel').hidden = true; $('dashboard-loading').hidden = false;
   $('portal-page').setAttribute('data-view', 'loading');
