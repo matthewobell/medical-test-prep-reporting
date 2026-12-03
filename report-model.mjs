@@ -1,13 +1,32 @@
-export function dateRange(days, now = new Date()) {
+/** The viewer's time zone (from the browser), e.g. "America/Los_Angeles". */
+export function viewerTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+}
+
+/** Friendly time zone name, e.g. "Pacific Time" (falls back to the zone ID). */
+export function timeZoneName(timeZone, when = new Date()) {
+  for (const style of ['longGeneric', 'long']) {
+    try {
+      const part = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: style })
+        .formatToParts(when).find(item => item.type === 'timeZoneName');
+      if (part?.value) return part.value;
+    } catch {}
+  }
+  return timeZone;
+}
+
+/** Report dates are the viewer's own local days ("today" is today where they are). */
+export function dateRange(days, now = new Date(), timeZone = 'UTC') {
   if (![1, 7, 30].includes(days)) throw new Error('Choose a supported date range.');
-  const end = now.toISOString().slice(0, 10);
+  const end = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
   const start = new Date(end + 'T00:00:00Z');
   start.setUTCDate(start.getUTCDate() - days + 1);
   return { start_date: start.toISOString().slice(0, 10), end_date: end };
 }
 
 export function validateReport(data, request, environment = 'test') {
-  if (!['test', 'production'].includes(environment) || !data || data.environment !== environment || data.timezone !== 'UTC' ||
+  if (!['test', 'production'].includes(environment) || !data || data.environment !== environment ||
+      data.timezone !== (request.timezone ?? 'UTC') ||
       data.start_date !== request.start_date || data.end_date !== request.end_date ||
       data.platform !== request.platform || !Array.isArray(data.rows) ||
       data.rows.length > 200 || typeof data.fetched_at !== 'string' ||
