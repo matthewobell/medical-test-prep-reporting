@@ -5,11 +5,14 @@ import { getAuth, setPersistence, browserSessionPersistence, GoogleAuthProvider,
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { reportingConfig as config } from './reporting-config.js';
-import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions } from './report-model.mjs?v=4';
+import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions,
+  breakdownRequest, formatCount, formatRate } from './report-model.mjs?v=5';
 
 const $ = id => document.getElementById(id);
 const heading = document.querySelector('.identity h1');
-const controls = ['range', 'platform', 'creative', 'campaign', 'refresh'];
+const controls = ['range', 'platform', 'creative', 'campaign', 'exam', 'refresh'];
+// Exams seen in this session's reports, so the Exam filter keeps its choices while one exam is selected
+const knownExams = new Set();
 let report = null, generation = 0, appCheck, currentUser = null, busy = false;
 const app = initializeApp(config.firebase, 'staff-reporting');
 const auth = getAuth(app);
@@ -97,12 +100,13 @@ function clearReport() {
   $('cards').replaceChildren();
   $('period').textContent = '';
   $('report').hidden = true;
+  $('breakdowns').hidden = true;
   $('campaign').replaceChildren(new Option('All campaigns', 'all'));
   $('creative').replaceChildren(new Option('All creatives', 'all'));
 }
 function setBusy(value) {
   busy = value;
-  controls.forEach(id => $(id).disabled = value || !currentUser || (['campaign', 'creative'].includes(id) && !report));
+  controls.forEach(id => $(id).disabled = value || !currentUser || (['campaign', 'creative', 'exam'].includes(id) && !report));
   $('report').setAttribute('aria-busy', String(value));
 }
 function readableError(error) {
@@ -125,6 +129,8 @@ function updateCreatives() {
 function render() {
   if (!report || !currentUser) return;
   heading.textContent = 'Campaign Dashboard: ' + (report.scope.type === 'sponsor' ? report.scope.name : 'All');
+  // Sponsor accounts can't open the campaign library, so its link shows for staff only
+  $('nav-library-group').hidden = report.scope.type === 'sponsor';
   const rows = selectRows(report.rows, $('campaign').value, $('creative').value);
   const sums = total(rows);
   $('cards').replaceChildren();
@@ -154,13 +160,112 @@ function render() {
   $('dashboard-content').hidden = false;
   $('sign-in-panel').hidden = true;
   $('portal-page').setAttribute('data-view', 'dashboard');
+  renderBreakdowns(report.breakdowns);
   if (!rows.length) message('No activity for these filters. Try another date range, platform, campaign, or creative.', false, true);
+}
+
+// ── Breakdowns (exam, module, day, hour, weekday, delivered vs. booked) ──
+function cell(row, text, numeric = false, hidden = false) {
+  const td = document.createElement('td'); td.textContent = text;
+  if (numeric) td.className = 'num';
+  if (hidden) { td.classList.add('hidden-value'); td.title = 'Fewer than 10, hidden to protect privacy'; }
+  row.append(td); return td;
+}
+function fillTable(id, headings, items, toCells, emptyText) {
+  const head = document.createElement('tr');
+  headings.forEach(([label, numeric]) => {
+    const th = document.createElement('th'); th.textContent = label; th.scope = 'col';
+    if (numeric) th.className = 'num'; head.append(th);
+  });
+  const thead = document.createElement('thead'); thead.append(head);
+  const tbody = document.createElement('tbody');
+  if (!items.length) {
+    const tr = document.createElement('tr'); tr.className = 'empty-row';
+    cell(tr, emptyText).colSpan = headings.length; tbody.append(tr);
+  }
+  for (const item of items) { const tr = document.createElement('tr'); toCells(tr, item); tbody.append(tr); }
+  $(id).replaceChildren(thead, tbody);
+}
+function countCells(tr, item, minimum) {
+  cell(tr, formatCount(item.displays, minimum), true, item.displays === null);
+  cell(tr, formatCount(item.clicks, minimum), true, item.clicks === null);
+  cell(tr, formatRate(item.click_rate), true);
+  cell(tr, formatRate(item.continue_rate), true);
+}
+function drawBars(id, items, labelOf, minimum, showLabel = () => true) {
+  const shown = items.map(item => item.displays ?? 0);
+  const peak = Math.max(1, ...shown);
+  const bars = document.createElement('div'); bars.className = 'bars';
+  const labels = document.createElement('div'); labels.className = 'bar-labels';
+  const roomForValues = items.length <= 14;
+  items.forEach(item => {
+    const bar = document.createElement('div'); bar.className = 'bar';
+    const value = formatCount(item.displays, minimum);
+    bar.title = `${labelOf(item, true)}: ${value} ad display${item.displays === 1 ? '' : 's'}`;
+    if (roomForValues) {
+      const text = document.createElement('span'); text.className = 'bar-value'; text.textContent = value; bar.append(text);
+    }
+    const fill = document.createElement('span'); fill.className = 'bar-fill';
+    if (item.displays === null) fill.classList.add('hidden');
+    else fill.style.height = (100 * item.displays / peak) + '%';
+    bar.append(fill); bars.append(bar);
+    const label = document.createElement('span'); label.textContent = showLabel(item) ? labelOf(item, false) : '';
+    labels.append(label);
+  });
+  bars.setAttribute('role', 'img');
+  bars.setAttribute('aria-label', items.map(item => `${labelOf(item, true)} ${formatCount(item.displays, minimum)}`).join(', '));
+  $(id).replaceChildren(bars, labels);
+}
+function renderBreakdowns(b) {
+  if (!b) { $('breakdowns').hidden = true; return; }
+  const minimum = b.min_shown;
+  const isSponsor = report.scope.type === 'sponsor';
+  const deliveryHeadings = [['Campaign'], ['Booked share', true], ['Delivered share', true], ['Ads picked', true]];
+  if (!isSponsor) deliveryHeadings.push(['Ad requests', true]);
+  fillTable('delivery-table', deliveryHeadings, b.delivery, (tr, item) => {
+    cell(tr, item.campaign_name);
+    cell(tr, item.booked_share === null ? 'Varies' : item.booked_share + '%', true);
+    cell(tr, formatRate(item.delivered_share), true);
+    cell(tr, formatCount(item.selections, minimum), true, item.selections === null);
+    if (!isSponsor) cell(tr, formatCount(item.requests, minimum), true, item.requests === null);
+  }, 'No ads picked for these filters yet. Delivery is counted from the date this feature was turned on.');
+  const columns = [['Displays', true], ['Clicks', true], ['Click rate', true], ['Continue rate', true]];
+  fillTable('exam-table', [['Exam'], ...columns], b.by_exam,
+    (tr, item) => { cell(tr, item.exam); countCells(tr, item, minimum); }, 'No ad displays for these filters.');
+  fillTable('module-table', [['Module'], ...columns], b.by_module,
+    (tr, item) => { cell(tr, b.by_exam.length > 1 ? `${item.exam} · ${item.module}` : item.module); countCells(tr, item, minimum); },
+    'No ad displays for these filters.');
+  const shortDay = (item, full) => {
+    const d = new Date(item.date + 'T00:00:00Z');
+    return full ? d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+                : `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+  };
+  const every = Math.ceil(b.by_day.length / 10);
+  drawBars('day-bars', b.by_day, shortDay, minimum, item => b.by_day.indexOf(item) % every === 0);
+  const hourLabel = (item, full) => {
+    const h = item.hour % 12 || 12, suffix = item.hour < 12 ? 'a.m.' : 'p.m.';
+    return full ? `${h} ${suffix} UTC` : `${h}${item.hour < 12 ? 'a' : 'p'}`;
+  };
+  drawBars('hour-bars', b.by_hour, hourLabel, minimum, item => item.hour % 3 === 0);
+  drawBars('weekday-bars', b.by_weekday, (item, full) => full ? item.weekday : item.weekday.slice(0, 3), minimum);
+  $('breakdowns').hidden = false;
+}
+function updateExams(selected) {
+  for (const row of report?.breakdowns?.by_exam ?? []) knownExams.add(row.exam);
+  if (selected !== 'all') knownExams.add(selected);
+  $('exam').replaceChildren(new Option('All exams', 'all'),
+    ...[...knownExams].sort().map(exam => new Option(exam, exam)));
+  $('exam').value = selected;
 }
 
 async function loadReport() {
   if (!currentUser) return;
   const user = currentUser, run = ++generation;
-  const request = { ...dateRange(Number($('range').value)), platform: $('platform').value };
+  // Keep the campaign, creative and exam choices across reloads; breakdowns follow them.
+  const keep = { campaign: $('campaign').value, creative: $('creative').value, exam: $('exam').value };
+  const request = { ...dateRange(Number($('range').value)), platform: $('platform').value,
+    ...breakdownRequest(keep.creative, keep.campaign, keep.exam) };
+  let reloadAll = false;
   clearReport(); $('sign-in-panel').hidden = true; $('dashboard-loading').hidden = false;
   $('portal-page').setAttribute('data-view', 'loading');
   setBusy(true); clearTimeout(toastTimer); $('notification').hidden = true;
@@ -172,13 +277,21 @@ async function loadReport() {
     report = validateReport(response.data, request, config.environment);
     const campaigns = new Map(report.rows.map(row => [row.campaign_id, row.campaign_name]));
     for (const [id, name] of campaigns) $('campaign').append(new Option(name, id));
-    updateCreatives(); render();
+    if (campaigns.has(keep.campaign)) $('campaign').value = keep.campaign;
+    updateCreatives();
+    if ([...$('creative').options].some(option => option.value === keep.creative)) $('creative').value = keep.creative;
+    updateExams(keep.exam);
+    // A chosen campaign or creative with no activity in the new dates: show everything instead.
+    reloadAll = $('campaign').value !== keep.campaign || $('creative').value !== keep.creative;
+    if (reloadAll) return;
+    render();
     if (report.rows.length) message('Report refreshed. Showing activity from the ' + config.projectLabel + '.');
   } catch (error) {
     if (run !== generation || currentUser?.uid !== user.uid) return;
     clearReport(); message(readableError(error), true);
   } finally {
     if (run === generation) setBusy(false);
+    if (reloadAll && run === generation) loadReport();
   }
 }
 
@@ -199,14 +312,17 @@ $('sign-out').onclick = async () => {
   catch { setBusy(false); message('Sign-out could not finish. Close this tab to end this reporting session.', true); }
 };
 $('range').onchange = loadReport; $('platform').onchange = loadReport;
-$('campaign').onchange = () => { updateCreatives(); render(); };
-$('creative').onchange = render;
+$('campaign').onchange = () => { updateCreatives(); loadReport(); };
+$('creative').onchange = loadReport;
+$('exam').onchange = loadReport;
 $('refresh').onclick = loadReport;
 
 function handleAuthUser(user) {
-  ++generation; currentUser = user; clearReport(); setBusy(false);
+  ++generation; currentUser = user; knownExams.clear(); clearReport(); setBusy(false);
+  $('exam').replaceChildren(new Option('All exams', 'all'));
   $('sign-out').hidden = !user;
   $('account').textContent = user?.email ? 'Signed in: ' + user.email : 'Staff reporting';
+  $('account').dataset.initial = user?.email ? user.email.trim().charAt(0).toUpperCase() : '';
   if (emailLink) {
     $('email-sign-in').textContent = 'Confirm email and sign in';
     $('email-sign-in-help').textContent = 'Enter the email address that received this link to finish signing in.';
