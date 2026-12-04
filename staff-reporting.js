@@ -6,7 +6,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gst
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { reportingConfig as config } from './reporting-config.js';
 import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions,
-  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName } from './report-model.mjs?v=6';
+  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName, examLabel, moduleLabel } from './report-model.mjs?v=7';
 
 const $ = id => document.getElementById(id);
 const heading = document.querySelector('.identity h1');
@@ -232,9 +232,9 @@ function renderBreakdowns(b) {
   }, 'No ads picked for these filters yet. Delivery is counted from the date this feature was turned on.');
   const columns = [['Displays', true], ['Clicks', true], ['Click rate', true], ['Continue rate', true]];
   fillTable('exam-table', [['Exam'], ...columns], b.by_exam,
-    (tr, item) => { cell(tr, item.exam); countCells(tr, item, minimum); }, 'No ad displays for these filters.');
+    (tr, item) => { cell(tr, examLabel(item.exam)); countCells(tr, item, minimum); }, 'No ad displays for these filters.');
   fillTable('module-table', [['Module'], ...columns], b.by_module,
-    (tr, item) => { cell(tr, b.by_exam.length > 1 ? `${item.exam} · ${item.module}` : item.module); countCells(tr, item, minimum); },
+    (tr, item) => { cell(tr, b.by_exam.length > 1 ? `${examLabel(item.exam)} · ${moduleLabel(item.module)}` : moduleLabel(item.module)); countCells(tr, item, minimum); },
     'No ad displays for these filters.');
   const shortDay = (item, full) => {
     const d = new Date(item.date + 'T00:00:00Z');
@@ -255,7 +255,7 @@ function updateExams(selected) {
   for (const row of report?.breakdowns?.by_exam ?? []) knownExams.add(row.exam);
   if (selected !== 'all') knownExams.add(selected);
   $('exam').replaceChildren(new Option('All exams', 'all'),
-    ...[...knownExams].sort().map(exam => new Option(exam, exam)));
+    ...[...knownExams].sort((a, b) => examLabel(a).localeCompare(examLabel(b))).map(exam => new Option(examLabel(exam), exam)));
   $('exam').value = selected;
 }
 
