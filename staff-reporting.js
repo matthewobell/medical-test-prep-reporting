@@ -6,7 +6,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gst
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { reportingConfig as config } from './reporting-config.js';
 import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions,
-  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName, examLabel, moduleLabel } from './report-model.mjs?v=7';
+  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName, examLabel, moduleLabel } from './report-model.mjs?v=8';
 
 const $ = id => document.getElementById(id);
 const heading = document.querySelector('.identity h1');
