@@ -52,38 +52,34 @@ const moveMediaAsset = httpsCallable(getFunctions(app, config.region), 'move_med
 let uploadTask = null, previewUrl = null, localPreviewUrls = {};
 let workflowBusy = false, publishProgress = null;
 let pendingMedia = {};
-let savedMedia = {}; // the files attached to the draft as last saved on the server
 let drafts = [], mediaLibrary = {folders:[],assets:[]}, editor = null, editorRead = null, dirty = false, draftBusy = false, draftRequest = 0;
 let section = 'campaigns', selected = null, archiveMode = false;
 let remembered = {}, detailTab = 'Overview';
-// Display-only paging: all records are already loaded; this limits how many rows are drawn at once.
-const PAGE_SIZE = 25;
-let visibleCount = PAGE_SIZE;
 let emailLink = isSignInWithEmailLink(auth, window.location.href) ? window.location.href : '';
 const labels = { name:'Name', sponsor_id:'Sponsor', campaign_id:'Campaign', enabled:'Enabled', approved:'Approved',
-  logo_url:'Logo', logo_on_white:'Logo background card', logo_background:'Logo background colour', placement:'Placement', exam:'Exam', module:'Module', start_at:'Starts (inclusive)', end_at:'Ends (exclusive)',
+  logo_url:'Logo link', placement:'Placement', exam:'Exam', module:'Module', start_at:'Starts (inclusive)', end_at:'Ends (exclusive)',
   platforms:'Platforms', exclusive:'Exclusive booking', share_schedule:'Campaign exposure share schedule',
-  creative_overrides:'Exam/module creative overrides', rotation_weight:'Creative rotation weight', eyebrow_text:'Eyebrow text (optional)',
-  headline:'Headline (optional)', body_text:'Body text', cta_text:'Button text', click_url:'Destination link', disclaimer_text:'Disclosure (optional)',
+  creative_overrides:'Exam/module creative overrides', rotation_weight:'Creative rotation weight', eyebrow_text:'Eyebrow text',
+  headline:'Headline', body_text:'Body text', cta_text:'Button text', click_url:'Destination link', disclaimer_text:'Disclosure',
   media_type:'Media type', image_url:'Image link', video_url:'Video link', video_poster_image_url:'Video poster link',
   display_format:'Display format', video_muted_by_default:'Video muted by default',
-  button_color:'Button colour', warning_title:'Boxed warning title', warning_text:'Boxed warning text',
-  safety_link_text:'Safety button text', safety_link_url:'Safety information link' };
-const SAFETY_DEFAULT = 'Tap here for Important Safety Information and Full Prescribing Information';
-const BUTTON_DEFAULT = '#2C426A';
-// Targeting choices that match what the app sends when it asks for an ad.
-const PLACEMENTS = [['quiz_completion','End of quiz']];
-const EXAMS = [['emigs','EMIGS'],['fls','FLS'],['creog','CREOG']];
-// Module IDs and titles exactly as the app's quiz files define them (JSONs/EMIGS, FLS, CREOG).
-const MODULES = {"emigs": [["emigs-module-1-practice-test", "EMIGS Module 1"], ["emigs-module-2-practice-test", "EMIGS Module 2"], ["emigs-module-3-part-1", "EMIGS Module 3 (Part 1)"], ["emigs-module-3-part-2", "EMIGS Module 3 (Part 2)"], ["emigs-module-4", "EMIGS Module 4"], ["emigs-module-5", "EMIGS Module 5"], ["emigs-module-6a", "EMIGS Module 6 (Part 1)"], ["emigs-module-6b", "EMIGS Module 6 (Part 2)"], ["emigs-module-7", "EMIGS Module 7"], ["emigs-module-8a", "EMIGS Module 8 (Part 1)"], ["emigs-module-8b", "EMIGS Module 8 (Part 2)"], ["emigs-module-9", "EMIGS Module 9"], ["emigs-module-10-part-1", "EMIGS Module 10 (Part 1)"], ["emigs-module-10-part-2", "EMIGS Module 10 (Part 2)"], ["emigs-module-10-part-3", "EMIGS Module 10 (Part 3)"], ["emigs-module-11", "EMIGS Module 11"], ["emigs-module-12", "EMIGS Module 12"], ["emigs-module-13-final-assessment-part-1", "EMIGS Final Assessment (Part 1)"], ["emigs-module-14-final-assessment-part-2", "EMIGS Final Assessment (Part 2)"], ["emigs-pelvic-anatomy-test", "EMIGS Pelvic Anatomy"], ["emigs-uterine-perforation-test", "EMIGS Uterine Perforation"], ["emigs-electrosurgery-supplemental-part-1", "EMIGS Electrosurgery Supplemental (Part 1)"], ["emigs-electrosurgery-supplemental-part-2", "EMIGS Electrosurgery Supplemental (Part 2)"]], "fls": [["fls-module-1-laparoscopic-equipment-practice-test", "FLS Module 1: Laparoscopic Equipment"], ["fls-module-2-energy-sources-practice-test", "FLS Module 2: Energy Sources"], ["fls-module-3-operating-room-setup", "FLS Module 3: Operating Room Setup"], ["fls-module-4-patient-selection-and-preoperative-assessment", "FLS Module 4: Patient Selection and Preoperative Assessment"], ["fls-module-5-anesthesia-and-patient-positioning", "FLS Module 5: Anesthesia and Patient Positioning"], ["fls-module-6-pneumoperitoneum-and-trocar-placement", "FLS Module 6: Pneumoperitoneum & Trocar Placement"], ["fls-module-7-physiology-of-pneumoperitoneum", "FLS Module 7: Physiology of Pneumoperitoneum"], ["fls-module-8-exiting-the-abdomen", "FLS Module 8: Exiting the Abdomen"], ["fls-module-9-current-and-diagnostic-laparoscopic-procedures", "FLS Module 9: Current and Diagnostic Laparoscopic Procedures"], ["fls-module-10-biopsy", "FLS Module 10: Biopsy"], ["fls-module-11-suturing-stapling", "FLS Module 11: Suturing, Knot Tying, and Stapling"], ["fls-module-12-hemorrhage-hemostasis", "FLS Module 12: Hemorrhage and Hemostasis"], ["fls-module-13-postoperative-care-complications", "FLS Module 13: Post-Operative Care and Complications"], ["fls-final-assessment", "FLS Final Assessment"], ["fls-electrosurgery-supplemental-part-1", "FLS Electrosurgery Supplemental (Part 1)"], ["fls-electrosurgery-supplemental-part-2", "FLS Electrosurgery Supplemental (Part 2)"], ["fls-supplement-air-embolism", "FLS Prep Supplement Test: Air embolism"]], "creog": [["creog-module-1", "CREOGS 1"], ["creog-module-2", "CREOGS 2"], ["creog-module-3", "CREOGS 3"], ["creog-module-4", "CREOGS 4"], ["creog-module-5", "CREOGS 5"], ["creog-procedures-1", "Procedures 1"], ["creog-procedures-2", "Procedures 2"], ["creog-office-practice-1", "Office Practice 1"], ["creog-office-practice-2", "Office Practice 2"], ["creog-obstetrics-1", "Obstetrics 1"], ["creog-obstetrics-2", "Obstetrics 2"], ["creog-gynecology-1", "Gynecology 1"], ["creog-gynecology-2", "Gynecology 2"], ["creog-general-considerations-1", "General Considerations 1"], ["creog-general-considerations-2", "General Considerations 2"]]};
-function targetLabel(key, value) {
-  const list = key === 'placement' ? PLACEMENTS : key === 'exam' ? EXAMS : Object.values(MODULES).flat();
-  return list.find(([option]) => option === value)?.[1];
-}
+  background_color:'Background colour', text_color:'Text colour', button_color:'Button colour', button_text_color:'Button text colour',
+  eyebrow_style:'"Supported by" text', headline_style:'Headline text', body_style:'Body text style', button_style:'Button text style',
+  continue_style:'"Continue to quiz results" text', warning_title:'Warning title', warning_text:'Warning text',
+  safety_link_text:'Safety link text', safety_link_url:'Safety link address' };
+// Ad look (all optional; empty = the app's standard look). Same names and checks as the ad server.
+const COLOR_KEYS = ['background_color','text_color','button_color','button_text_color'];
+const STYLE_KEYS = ['eyebrow_style','headline_style','body_style','button_style','continue_style'];
+const SAFETY_KEYS = ['warning_title','warning_text','safety_link_text','safety_link_url'];
+const DESIGN_KEYS = [...COLOR_KEYS, ...STYLE_KEYS, ...SAFETY_KEYS];
+const TEXT_SIZES = [['small','Small'],['medium','Medium'],['large','Large']];
+const TEXT_WEIGHTS = [['regular','Regular'],['medium','Medium'],['semibold','Semibold'],['bold','Bold']];
+const TEXT_STYLES = TEXT_SIZES.flatMap(([size,sizeName]) => TEXT_WEIGHTS.map(([weight,weightName]) => [size + '_' + weight, sizeName + ' \u00b7 ' + weightName]));
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 const fields = {
-  sponsors:['name','enabled','logo_url','logo_on_white','logo_background'],
+  sponsors:['name','enabled','logo_url'],
   campaigns:['name','sponsor_id','approved','enabled','start_at','end_at','platforms','placement','exam','module','exclusive','share_schedule','creative_overrides'],
-  creatives:['name','campaign_id','approved','enabled','start_at','end_at','platforms','rotation_weight','eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text','display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default','button_color','warning_title','warning_text','safety_link_text','safety_link_url']
+  creatives:['name','campaign_id','approved','enabled','start_at','end_at','platforms','rotation_weight','eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text','display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default',...DESIGN_KEYS]
 };
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -130,14 +126,14 @@ function clearLibrary() {
   campaignPauseBusy = false; ++pauseRequest;
   invalidateReview();
   clearMediaPreview();
-  catalog = null; selected = null; visibleCount = PAGE_SIZE; drafts = []; editor = null; editorRead = null; dirty = false; draftBusy = false; ++draftRequest;
+  catalog = null; selected = null; drafts = []; editor = null; editorRead = null; dirty = false; draftBusy = false; ++draftRequest;
   $('review-draft').disabled = false;
   $('editor-fields').replaceChildren(); $('draft-editor').hidden = true; $('browse-panel').hidden = false; $('draft-status').textContent = '';
   $('library').hidden = true; $('loading').hidden = true; $('auth-panel').hidden = false;
   $('records').replaceChildren(); $('details').replaceChildren(); $('fetched').textContent = '';
   $('sponsor-filter').replaceChildren(new Option('All sponsors','all'));
   $('workspace-navigation').hidden = true;
-  for (const id of ['stat-label','stat-count','stat-subtotal']) $(id).textContent = '';
+  for (const id of ['campaign-count','creative-count','draft-count']) $(id).textContent = '0';
   $('record-head').replaceChildren();
   $('library-filters').hidden = true; $('library-search').value = ''; $('record-status').value = 'all'; remembered = {}; section = 'campaigns'; detailTab = 'Overview';
   $('campaign-filter').replaceChildren(new Option('All campaigns','all'));
@@ -155,19 +151,16 @@ function validateLibrary(data) {
       if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 200 || row.id.includes('/') || seen.has(row.id)) throw Error('Invalid record');
       seen.add(row.id);
       if (row.archived != null && typeof row.archived !== 'boolean') throw Error('Invalid archive state');
-      if (row.approved_by_override != null && row.approved_by_override !== true) throw Error('Invalid approval flag');
       for (const key of fields[type]) {
         const value = row[key];
         if (value == null) continue;
         if (key.endsWith('_url') && (typeof value !== 'string' || !safeUrl(value))) throw Error('Invalid link');
-        if (['enabled','approved','exclusive','video_muted_by_default','logo_on_white'].includes(key)) {
+        if (['enabled','approved','exclusive','video_muted_by_default'].includes(key)) {
           if (typeof value !== 'boolean') throw Error('Invalid flag');
         } else if (key === 'rotation_weight') {
           if (!Number.isSafeInteger(value) || value < 0) throw Error('Invalid weight');
         } else if (key === 'platforms') {
           if (!Array.isArray(value) || value.length > 2 || value.some(p => !['ios','android'].includes(p))) throw Error('Invalid platform');
-        } else if (key === 'module' && Array.isArray(value)) {
-          if (!value.length || value.length > 50 || value.some(v => typeof v !== 'string' || !v || v.length > 200)) throw Error('Invalid module list');
         } else if (['share_schedule','creative_overrides'].includes(key)) {
           if (!Array.isArray(value) || value.length > 200 || value.some(v => !v || typeof v !== 'object' || Array.isArray(v))) throw Error('Invalid schedule');
         } else if (typeof value !== 'string' || value.length > 4000) throw Error('Invalid text');
@@ -225,13 +218,8 @@ function detailField(list,title,value,wide = false) {
 }
 function display(key, value) {
   if (key === 'display_format') return value === 'fullscreen' ? 'Fullscreen' : 'Square';
-  if (key === 'logo_on_white') return value === false ? 'Off (logo sits on the ad background)' : 'On';
-  if (key === 'logo_background') return value || '#FFFFFF (white)';
-  if (key === 'exam' && value == null) return 'All exams';
-  if (key === 'module' && value == null) return 'All modules';
-  if (value == null) return 'Not set';
-  if (key === 'module' && Array.isArray(value)) return value.map(item => targetLabel('module',item) || item).join(', ');
-  if (['placement','exam','module'].includes(key)) return targetLabel(key,value) ? targetLabel(key,value) + ' (' + value + ')' : String(value);
+  if (value == null) return DESIGN_KEYS.includes(key) ? 'Standard' : 'Not set';
+  if (STYLE_KEYS.includes(key)) return (TEXT_STYLES.find(([option]) => option === value) || [value,value])[1];
   if (['start_at','end_at'].includes(key)) {
     const when = new Date(value);
     return Number.isFinite(when.getTime()) ? localTime(value) : 'Invalid stored date';
@@ -240,6 +228,7 @@ function display(key, value) {
   if (key === 'campaign_id') return name('campaigns', value) + '\nID: ' + value;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (key === 'platforms') return value.map(p => p === 'ios' ? 'iOS' : 'Android').join(', ') || 'None';
+  if (key === 'exam' || key === 'module') return value || 'Not set';
   return String(value);
 }
 function detail(row) {
@@ -249,9 +238,8 @@ function detail(row) {
   ++resumeRequest; resumePanel = null;
   ++publishedPreviewRequest;
   ++rollbackRequest; rollbackPanel = null;
-  const state = row.archived ? 'Archived \u00b7 Cannot serve ads' : [typeof row.approved === 'boolean' ? (row.approved ? (row.approved_by_override ? 'Approved by override' : 'Approved') : 'Not approved') : null,
-    row.enabled ? 'Enabled' : 'Disabled'].filter(Boolean).join(' \u00b7 ');
-  $('details').replaceChildren(detailHeader(row.name || row.id,row.id,state,row.archived ? '' : row.enabled ? 'on' : row.approved === false ? 'wait' : ''));
+  $('details').replaceChildren(node('h2', row.name || row.id,'workspace-title'));
+  $('details').append(node('p',row.archived ? 'Archived · Cannot serve ads' : row.enabled ? 'Enabled' : 'Disabled','record-state'));
   const groups = section === 'campaigns' ? [
     ['Overview',['name','sponsor_id','approved','enabled']],
     ['Schedule',['start_at','end_at','share_schedule']],
@@ -259,8 +247,10 @@ function detail(row) {
   ] : section === 'creatives' ? [
     ['Overview',['name','campaign_id','approved','enabled','rotation_weight']],
     ['Schedule',['start_at','end_at']],['Targeting',['platforms']],
-    ['Content',['eyebrow_text','headline','body_text','cta_text','click_url','button_color','disclaimer_text','warning_title','warning_text','safety_link_text','safety_link_url']],
-    ['Media',['display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default']]
+    ['Content',['eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text']],
+    ['Media',['display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default']],
+    ['Design',[...COLOR_KEYS, ...STYLE_KEYS]],
+    ['Safety',SAFETY_KEYS]
   ] : [['Overview',fields[section]]];
   if (!groups.some(([title]) => title === detailTab)) detailTab = 'Overview';
   const panes = [], buttons = [], nav = node('nav',undefined,'detail-tabs');
@@ -272,20 +262,13 @@ function detail(row) {
   button.setAttribute('aria-pressed',String(title === detailTab));
   button.onclick = () => { detailTab = title; panes.forEach((pane,i) => pane.hidden = i !== index); buttons.forEach((tab,i) => tab.setAttribute('aria-pressed',String(i === index))); };
   panes.push(list); buttons.push(button); nav.append(button);
+  if (index === 0) detailField(list,'Record ID',row.id);
   for (const key of keys) {
     const value = row[key];
     const field = node('div',undefined,'detail-field' + (['share_schedule','creative_overrides'].includes(key) ? ' wide' : ''));
     field.append(node('dt',labels[key]));
     const item = node('dd');
-    if (['sponsor_id','campaign_id'].includes(key) && value != null) {
-      item.append(document.createTextNode(name(key === 'sponsor_id' ? 'sponsors' : 'campaigns',value)),node('span','ID: ' + value,'field-id'));
-    } else if (key === 'logo_url' && section === 'sponsors' && isUploadedLogo(value)) {
-      const button = node('button','Show logo','secondary'); button.type = 'button';
-      const status = node('p','Uploaded logo','muted'); status.setAttribute('role','status');
-      const stage = node('div',undefined,'logo-stage');
-      button.onclick = () => showSponsorLogo(row,button,status,stage);
-      item.append(button,status,stage);
-    } else if (key.endsWith('_url') && value && safeUrl(value)) {
+    if (key.endsWith('_url') && value && safeUrl(value)) {
       const link = node('a',value); link.href = value; link.target = '_blank'; link.rel = 'noopener noreferrer'; item.append(link);
     } else if (['share_schedule','creative_overrides'].includes(key)) {
       if (!value?.length) item.textContent = value == null ? 'Not set' : 'None';
@@ -318,10 +301,8 @@ function detail(row) {
   $('details').append(list);
   }
   if (section === 'campaigns' || section === 'creatives') {
-    // Each record has at most one open draft: reopen it rather than starting a second one.
-    const openDraft = drafts.find(draft => draft.target_id === row.id && draft.status === 'draft');
-    const edit = node('button',openDraft ? 'Open draft' : 'Edit as draft'); edit.className = 'related';
-    edit.onclick = () => openDraft ? readDraft(openDraft.id,edit) : openEditor({kind:section === 'campaigns' ? 'campaign' : 'creative', target_id:row.id,
+    const edit = node('button','Edit as draft'); edit.className = 'related';
+    edit.onclick = () => openEditor({kind:section === 'campaigns' ? 'campaign' : 'creative', target_id:row.id,
       fields:Object.fromEntries(fields[section].filter(key => !['approved','enabled'].includes(key)).map(key => [key,row[key]]))});
     $('details').append(edit);
   }
@@ -364,7 +345,7 @@ function detail(row) {
     pause.onclick = () => pauseCampaign(row,pause); $('details').append(pause);
   }
   if (section === 'campaigns' && row.enabled === false && row.approved === true) {
-    const resume = node('button','Start delivery','related'); resume.type = 'button';
+    const resume = node('button','Resume campaign','related'); resume.type = 'button';
     resume.onclick = () => {
       if (resumeBusyTicket !== null || !user || !catalog || editor) return;
       if (resumePanel) resumePanel.remove();
@@ -378,7 +359,7 @@ function detail(row) {
     pause.onclick = () => pauseCreative(row,pause); $('details').append(pause);
   }
   if (section === 'creatives' && row.approved === false && row.enabled === false) {
-    const approve = node('button','Approve','related'); approve.type = 'button';
+    const approve = node('button','Review creative approval','related'); approve.type = 'button';
     approve.onclick = () => {
       if (!user || !catalog || editor || approvalBusyTicket !== null) return;
       if (approvalPanel) approvalPanel.remove();
@@ -388,7 +369,7 @@ function detail(row) {
     $('details').append(approve);
   }
   if (section === 'creatives' && row.approved === true && row.enabled === false) {
-    const activate = node('button','Start delivery','related'); activate.type = 'button';
+    const activate = node('button','Review creative activation','related'); activate.type = 'button';
     activate.onclick = () => {
       if (!user || !catalog || editor || activationBusyTicket !== null) return;
       if (activationPanel) activationPanel.remove();
@@ -398,7 +379,7 @@ function detail(row) {
     $('details').append(activate);
   }
   if (section === 'campaigns' && row.approved === false && row.enabled === false) {
-    const approve = node('button','Approve','related'); approve.type = 'button';
+    const approve = node('button','Review campaign approval','related'); approve.type = 'button';
     approve.onclick = () => {
       if (!user || !catalog || editor || campaignApprovalBusyTicket !== null) return;
       if (campaignApprovalPanel) campaignApprovalPanel.remove();
@@ -407,37 +388,12 @@ function detail(row) {
     };
     $('details').append(approve);
   }
-  if (section === 'creatives') $('details').append(node('p','Weights control creative rotation within the selected campaign, not the campaign\u2019s exposure share.','muted detail-note'));
-  arrangeDetailActions();
+  if (section === 'creatives') $('details').append(node('p','Weights control creative rotation within the selected campaign, not the campaign\u2019s exposure share.','muted'));
   recordActions(row,section === 'creatives' ? 'creative' : section === 'campaigns' ? 'campaign' : 'sponsor');
 }
-function detailHeader(title,id,status,tone) {
-  const head = node('div',undefined,'detail-head'), text = node('div');
-  text.append(node('h2',title,'workspace-title'),node('p',id,'record-id'));
-  head.append(text,node('span',status,'status-pill' + (tone ? ' ' + tone : '')));
-  return head;
-}
-// Gathers the panel's buttons into one row: everyday actions on the left, pausing on the right.
-function arrangeDetailActions() {
-  const details = $('details'), bar = node('div',undefined,'detail-actions');
-  const left = node('div',undefined,'action-group'), right = node('div',undefined,'action-group end');
-  for (const element of [...details.children]) {
-    if (element.matches('button.related')) (/^(Pause|Review sponsor pause)/.test(element.textContent) ? right : left).append(element);
-    else if (element.matches('div.related')) left.append(...element.children);
-    else if (element.matches('.detail-note')) right.append(element);
-  }
-  const first = left.querySelector('button');
-  if (first && /^(Edit as draft|Open draft)$/.test(first.textContent)) first.classList.add('primary');
-  if (left.children.length || right.children.length) { bar.append(left,right); details.append(bar); }
-}
-// Archive, restore and delete stay one click away, in a clearly labelled section.
-function moreActions(open) {
-  const box = node('details',undefined,'lifecycle-actions'); box.open = open;
-  box.append(node('summary','More actions: archive or delete')); return box;
-}
 function recordActions(row,kind) {
+  const area = node('div',undefined,'lifecycle-actions');
   const archived = row.archived === true;
-  const area = moreActions(archived);
   const archive = node('button',archived ? 'Restore from archive' : 'Archive ' + kind);
   archive.type = 'button'; archive.disabled = !archived && row.enabled !== false;
   const remove = node('button','Delete ' + kind,'danger'); remove.type = 'button'; remove.disabled = !archived;
@@ -450,7 +406,7 @@ function recordActions(row,kind) {
   if (!archived) area.append(node('p','Archive a paused record before deleting it.','muted'));
   $('details').append(area);
   if (archived) for (const button of $('details').querySelectorAll('button.related')) {
-    if (/^(Approve|Start delivery|Review .*activation|Restore previous settings)/.test(button.textContent)) button.disabled = true;
+    if (/^(Resume|Review .*activation|Review .*approval|Restore previous settings)/.test(button.textContent)) button.disabled = true;
   }
 }
 async function manageRecord(kind,id,operation,area) {
@@ -470,7 +426,7 @@ async function manageRecord(kind,id,operation,area) {
     confirm.type = 'button'; panel.append(confirm);
     confirm.onclick = async () => {
       if (!active() || confirm.disabled) return;
-      if (operation === 'delete' && !window.confirm(prepared.message || 'Permanently delete this archived ' + kind + '? This cannot be undone.')) return;
+      if (operation === 'delete' && !window.confirm('Permanently delete this archived ' + kind + '? This cannot be undone.')) return;
       confirm.disabled = true; panel.append(node('p','Updating record...'));
       try {
         const receipt = (await requestRecordManage({action:operation,kind,target_id:id,
@@ -478,81 +434,20 @@ async function manageRecord(kind,id,operation,area) {
         if (!active()) return;
         if (receipt?.environment !== config.environment || receipt.kind !== kind || receipt.target_id !== id ||
             receipt.operation !== operation || !/^[0-9a-f]{64}$/.test(receipt.history_id || '')) throw Error('Invalid receipt');
-        // Come back to the same section, archive view and filters the action started from.
-        const place = {section, archiveMode, status:$('record-status').value, search:$('library-search').value,
-          sponsor:$('sponsor-filter').value, campaign:$('campaign-filter').value};
         await load(); if (user?.uid !== uid || !catalog) return;
-        section = place.section; archiveMode = place.archiveMode; visibleCount = PAGE_SIZE;
-        $('record-status').value = place.status; $('library-search').value = place.search;
-        if ([...$('sponsor-filter').options].some(option => option.value === place.sponsor)) $('sponsor-filter').value = place.sponsor;
-        updateCampaigns();
-        if ([...$('campaign-filter').options].some(option => option.value === place.campaign)) $('campaign-filter').value = place.campaign;
+        section = kind === 'draft' ? 'drafts' : kind === 'creative' ? 'creatives' : kind + 's';
         selected = operation === 'delete' ? null : id; render();
         notice(kind + ' ' + (operation === 'delete' ? 'deleted' : operation === 'archive' ? 'archived' : 'restored') + '.');
       } catch (error) {
         if (active()) panel.append(node('p',error?.code?.includes('aborted') ?
-          'Something changed since this review. Refresh and review again.' :
-          error?.code?.includes('failed-precondition') && error.message ? error.message :
-          'Could not complete this action. Refresh the library and review linked records.'));
+          'Record changed. Refresh and review again.' : 'Could not complete this action. Refresh the library and review linked records.'));
       } finally { confirm.disabled = false; }
     };
   } catch (error) {
     if (active()) panel.replaceChildren(node('p',error?.message || 'This record cannot be changed yet. Check linked records and delivery status.'));
   }
 }
-// Show the server's specific reason when a check is refused; otherwise the general explanation.
-function checkReason(error, fallback) {
-  const code = String(error?.code || '');
-  const message = typeof error?.message === 'string' ? error.message.replace(/^Firebase: /,'').trim() : '';
-  return (code.includes('invalid-argument') || code.includes('failed-precondition')) && message && message.length <= 600 ? message : fallback;
-}
-// The server's answer to "may this person approve this version?" Older servers send nothing.
-function approvalRule(value) {
-  if (value === undefined) return {status:'clear',blocked:false,override_allowed:false};
-  if (!value || !['clear','self','unknown'].includes(value.status) || typeof value.blocked !== 'boolean' ||
-      typeof value.override_allowed !== 'boolean') throw Error('Invalid approval rule');
-  return value;
-}
-// Approval checkbox and button, plus the admin override reason when the server allows one.
-function approvalControls(panel,rule,statement,buttonText,submit) {
-  if (rule.blocked && !rule.override_allowed) {
-    panel.append(node('p',rule.status === 'unknown' ?
-      'You can\u2019t approve this version because the record can\u2019t show who changed it. Republish it to start a complete record, or ask an admin to approve it with an override.' :
-      'You can\u2019t approve this version because you changed it. Ask a different admin or ads-team member to approve it.','approval-blocked'));
-    return;
-  }
-  const check = node('input'); check.type = 'checkbox';
-  const label = node('label'); label.append(check,document.createTextNode(statement));
-  let reason = null;
-  if (rule.override_allowed) {
-    const box = node('div',undefined,'override-box'), id = 'override-reason-' + (++controlNumber);
-    const title = node('label',rule.blocked ? 'Admin override reason (required)' : 'Admin override reason (optional in the test project)');
-    title.htmlFor = id;
-    reason = node('input'); reason.id = id; reason.maxLength = 500;
-    reason.placeholder = 'For example: no second reviewer is available before launch';
-    box.append(title,reason,node('p','10 to 500 characters. Saved with the approval and in the change history.','muted'));
-    panel.append(box);
-  }
-  const confirm = node('button',rule.blocked ? 'Approve with admin override' : buttonText); confirm.type = 'button'; confirm.disabled = true;
-  const ready = () => {
-    const text = reason ? reason.value.trim() : '';
-    confirm.disabled = !check.checked || (rule.blocked && text.length < 10) || (text.length > 0 && text.length < 10);
-    if (reason && !rule.blocked) confirm.textContent = text ? 'Approve with admin override' : buttonText;
-  };
-  check.onchange = ready; if (reason) reason.oninput = ready;
-  confirm.onclick = () => { if (!confirm.disabled) submit(reason && reason.value.trim() ? reason.value.trim() : null); };
-  panel.append(label,confirm);
-}
-// Show the server's own explanation when a confirmed approval is refused.
-function approvalRefusal(error,overrideReason) {
-  const code = error?.code || '';
-  if ((code.includes('failed-precondition') || code.includes('invalid-argument') ||
-       (overrideReason && code.includes('permission-denied'))) && typeof error.message === 'string' && error.message) {
-    return error.message.replace(/^Firebase: /,'').slice(0,600);
-  }
-  return null;
-}
-async function approveCampaign(row,panel,confirmation = null,preparedTicket = null,acknowledged = false,overrideReason = null) {
+async function approveCampaign(row,panel,confirmation = null,preparedTicket = null,acknowledged = false) {
   if (!user || !catalog || editor || campaignApprovalBusyTicket !== null ||
       (confirmation && (!acknowledged || preparedTicket !== campaignApprovalRequest))) return;
   const run = generation, uid = user.uid, currentCatalog = catalog, ticket = ++campaignApprovalRequest;
@@ -563,14 +458,14 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
   status.setAttribute('role','status'); status.setAttribute('aria-live','polite'); panel.replaceChildren(status);
   try {
     const data = (await requestCampaignApproval({action:confirmation ? 'approve' : 'prepare',target_id:row.id,
-      ...(confirmation ? {confirmation,...(overrideReason ? {override_reason:overrideReason} : {})} : {})})).data;
+      ...(confirmation ? {confirmation} : {})})).data;
     if (!active()) return;
     if (confirmation) {
       if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== true || data.enabled !== false ||
           !/^[0-9a-f]{64}$/.test(data.history_id || '') || !/^[0-9a-f]{64}$/.test(data.settings_digest || '') ||
-          !Number.isFinite(Date.parse(data.approved_at)) || (data.override != null && typeof data.override !== 'boolean')) throw Error('Invalid campaign approval receipt');
+          !Number.isFinite(Date.parse(data.approved_at))) throw Error('Invalid campaign approval receipt');
       await load();
-      if (user?.uid === uid) notice('Campaign approved in the ' + config.projectLabel + (data.override ? ' with an admin override' : '') + '. Enabled remains No. Delivery requires separate activation and eligible allocation.');
+      if (user?.uid === uid) notice('Campaign approved in the ' + config.projectLabel + '. Enabled remains No. Delivery requires separate activation and eligible allocation.');
       return;
     }
     if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== false || data.enabled !== false ||
@@ -580,7 +475,6 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
     const campaign = validateLibrary({environment:config.environment,fetched_at:new Date().toISOString(),
       sponsors:[],campaigns:[data.campaign],creatives:[]}).campaigns[0];
     if (campaign.approved !== false || campaign.enabled !== false) throw Error('Invalid campaign flags');
-    const rule = approvalRule(data.approval_rule);
     panel.replaceChildren(node('h3','Review campaign approval'),node('p',
       'Only Approved changes from No to Yes. Enabled stays No. Review the exact sponsor, dates, platforms, targeting, exposure shares, and creative overrides. Nothing has been approved yet.'));
     const list = node('dl');
@@ -591,18 +485,20 @@ async function approveCampaign(row,panel,confirmation = null,preparedTicket = nu
       const warnings = node('ul'); for (const warning of data.warnings) warnings.append(node('li',warning)); panel.append(warnings);
     }
     panel.append(node('p','Approval does not enable delivery or reserve exposure. Publishing edits or restoring settings clears approval and disables the campaign. Confirmation rechecks the saved configuration.','muted'));
-    approvalControls(panel,rule,' I reviewed these campaign settings and approve this version.','Confirm campaign approval',
-      reason => approveCampaign(row,panel,data.confirmation,ticket,true,reason));
+    const check = node('input'); check.type = 'checkbox';
+    const label = node('label'); label.append(check,document.createTextNode(' I reviewed these campaign settings and approve this version.'));
+    const confirm = node('button','Confirm campaign approval'); confirm.type = 'button'; confirm.disabled = true;
+    check.onchange = () => { confirm.disabled = !check.checked; };
+    confirm.onclick = () => { if (check.checked) approveCampaign(row,panel,data.confirmation,ticket,true); };
+    panel.append(label,confirm);
   } catch (error) {
     if (!active()) return;
-    const refusal = confirmation && approvalRefusal(error,overrideReason);
-    if (refusal) { panel.replaceChildren(node('p',refusal,'approval-blocked')); return; }
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
       clearLibrary(); notice('Staff campaign approval access could not be confirmed. Sign in with an approved account.',true); return;
     }
     panel.replaceChildren(node('p',confirmation ?
       'Campaign approval could not be confirmed. Refresh the library and check Approved before retrying; the request may have completed. Changed settings require a new review.' :
-      checkReason(error,'Campaign approval checks did not pass. Review sponsor status, dates, required settings, exposure conflicts, and the saved campaign. The campaign must be unapproved and disabled.')));
+      'Campaign approval checks did not pass. Review sponsor status, dates, required settings, exposure conflicts, and the saved campaign. The campaign must be unapproved and disabled.'));
   } finally {
     if (campaignApprovalBusyTicket === ticket) campaignApprovalBusyTicket = null;
   }
@@ -674,12 +570,12 @@ async function activateCreative(row,panel,confirmation = null,preparedTicket = n
     }
     panel.replaceChildren(node('p',confirmation ?
       'Activation could not be confirmed. Refresh the library and check Enabled before retrying; the request may have completed. Changed content, media, or approval requires a new review.' :
-      checkReason(error,'Activation checks did not pass. Review the saved approval, private media, sponsor, dates, and platforms. Creatives without recorded approval must be reviewed and approved first.')));
+      'Activation checks did not pass. Review the saved approval, private media, sponsor, dates, and platforms. Creatives without recorded approval must be reviewed and approved first.'));
   } finally {
     if (activationBusyTicket === ticket) activationBusyTicket = null;
   }
 }
-async function approveCreative(row,panel,confirmation = null,preparedTicket = null,acknowledged = false,overrideReason = null) {
+async function approveCreative(row,panel,confirmation = null,preparedTicket = null,acknowledged = false) {
   if (!user || !catalog || editor || approvalBusyTicket !== null ||
       (confirmation && (!acknowledged || preparedTicket !== approvalRequest))) return;
   const run = generation, uid = user.uid, currentCatalog = catalog, ticket = ++approvalRequest;
@@ -690,14 +586,14 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
   status.setAttribute('role','status'); status.setAttribute('aria-live','polite'); panel.replaceChildren(status);
   try {
     const data = (await requestCreativeApproval({action:confirmation ? 'approve' : 'prepare',target_id:row.id,
-      ...(confirmation ? {confirmation,...(overrideReason ? {override_reason:overrideReason} : {})} : {})})).data;
+      ...(confirmation ? {confirmation} : {})})).data;
     if (!active()) return;
     if (confirmation) {
       if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== true || data.enabled !== false ||
           !/^[0-9a-f]{64}$/.test(data.history_id || '') || !/^[0-9a-f]{64}$/.test(data.content_digest || '') ||
-          !Number.isFinite(Date.parse(data.approved_at)) || (data.override != null && typeof data.override !== 'boolean')) throw Error('Invalid approval receipt');
+          !Number.isFinite(Date.parse(data.approved_at))) throw Error('Invalid approval receipt');
       await load();
-      if (user?.uid === uid) notice('Creative approved in the ' + config.projectLabel + (data.override ? ' with an admin override' : '') + '. Enabled remains No. It will not serve until separately activated.');
+      if (user?.uid === uid) notice('Creative approved in the ' + config.projectLabel + '. Enabled remains No. It will not serve until separately activated.');
       return;
     }
     if (data?.environment !== config.environment || data.target_id !== row.id || data.approved !== false || data.enabled !== false ||
@@ -706,7 +602,6 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
     const creative = validateLibrary({environment:config.environment,fetched_at:new Date().toISOString(),
       sponsors:[],campaigns:[],creatives:[data.creative]}).creatives[0];
     if (creative.approved !== false || creative.enabled !== false || !['image','video'].includes(creative.media_type)) throw Error('Invalid creative');
-    const rule = approvalRule(data.approval_rule);
     const slots = creative.media_type === 'image' ? {image:'image_url'} : {video:'video_url',poster:'video_poster_image_url'};
     if (!data.media || Object.keys(data.media).length !== Object.keys(slots).length || !Array.isArray(data.warnings) ||
         data.warnings.length > 500 || data.warnings.some(value => typeof value !== 'string' || value.length > 4000)) throw Error('Invalid media evidence');
@@ -737,18 +632,20 @@ async function approveCreative(row,panel,confirmation = null,preparedTicket = nu
       panel.append(preview,previewStatus,stage);
     }
     panel.append(node('p','Private file versions were checked. Image appearance and video playback require your review. Publishing edits will clear approval and disable this creative.','muted'));
-    approvalControls(panel,rule,' I reviewed this content, destination, and saved media and approve this version.','Confirm creative approval',
-      reason => approveCreative(row,panel,data.confirmation,ticket,true,reason));
+    const check = node('input'); check.type = 'checkbox';
+    const label = node('label'); label.append(check,document.createTextNode(' I reviewed this content, destination, and saved media and approve this version.'));
+    const confirm = node('button','Confirm creative approval'); confirm.type = 'button'; confirm.disabled = true;
+    check.onchange = () => { confirm.disabled = !check.checked; };
+    confirm.onclick = () => { if (check.checked) approveCreative(row,panel,data.confirmation,ticket,true); };
+    panel.append(label,confirm);
   } catch (error) {
     if (!active()) return;
-    const refusal = confirmation && approvalRefusal(error,overrideReason);
-    if (refusal) { panel.replaceChildren(node('p',refusal,'approval-blocked')); return; }
     if (error?.code?.includes('permission-denied') || error?.code?.includes('unauthenticated')) {
       clearLibrary(); notice('Staff approval access could not be confirmed. Sign in with an approved account.',true); return;
     }
     panel.replaceChildren(node('p',confirmation ?
       'Approval could not be confirmed. Refresh the library and check Approved before retrying; the request may have completed. Changed content or media requires a new review.' :
-      checkReason(error,'Approval checks did not pass. This flow requires an unapproved, disabled creative with complete content, valid dates, and uploaded private media. Refresh the library and review the saved record.')));
+      'Approval checks did not pass. This flow requires an unapproved, disabled creative with complete content, valid dates, and uploaded private media. Refresh the library and review the saved record.'));
   } finally {
     if (approvalBusyTicket === ticket) approvalBusyTicket = null;
   }
@@ -827,7 +724,7 @@ async function resumeCampaign(row,panel,confirmation = null,preparedTicket = nul
     }
     panel.replaceChildren(node('p',confirmation ?
       'Resume could not be confirmed. Refresh the library and check Enabled before trying again; the request may have completed.' :
-      checkReason(error,'Activation or resume checks did not pass. Review recorded campaign and creative approvals, uploaded private media, sponsor status, dates, coverage, and positive exposure allocation. Older records without recorded approvals require review before resuming.')));
+      'Activation or resume checks did not pass. Review recorded campaign and creative approvals, uploaded private media, sponsor status, dates, coverage, and positive exposure allocation. Older records without recorded approvals require review before resuming.'));
   } finally {
     if (resumeBusyTicket === ticket) resumeBusyTicket = null;
   }
@@ -972,126 +869,48 @@ function sponsorCreateLock(busy) {
   $('sponsor-create-review').disabled = busy;
   $('sponsor-create-close').disabled = busy;
 }
-// A colour picker plus a typed colour code (e.g. #F4F1EA) that stay in step.
-function colourPair(initial, label) {
-  const wrap = node('span',undefined,'colour-field'), picker = node('input'), text = node('input');
-  picker.type = 'color'; picker.value = initial; picker.setAttribute('aria-label',label + ' picker');
-  text.maxLength = 7; text.value = initial; text.setAttribute('aria-label',label + ' code');
-  picker.oninput = () => { text.value = picker.value.toUpperCase(); text.dispatchEvent(new Event('input',{bubbles:true})); };
-  text.oninput = () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) picker.value = text.value; };
-  wrap.append(picker,text);
-  return {wrap, read:() => text.value.trim().toUpperCase(), valid:() => /^#[0-9A-F]{6}$/i.test(text.value.trim())};
-}
-// Sponsor logos are uploaded files, copied into delivery storage when the sponsor is saved.
-const LOGO_TYPES = ['image/jpeg','image/png','image/webp'], LOGO_LIMIT = 2 * 1024 * 1024;
-function isUploadedLogo(value) { return typeof value === 'string' && value.startsWith(config.publishedMediaPrefix + 'published/'); }
-function logoProblem(file) {
-  if (!file) return 'Choose a logo file.';
-  if (!LOGO_TYPES.includes(file.type) || !file.size || file.size > LOGO_LIMIT || file.name.length > 200) return 'Choose a JPEG, PNG, or WebP logo up to 2 MB.';
-  return '';
-}
-function showLocalLogo(file, image) {
-  if (image.dataset.url) URL.revokeObjectURL(image.dataset.url);
-  if (!file || logoProblem(file)) { image.hidden = true; image.removeAttribute('src'); delete image.dataset.url; return; }
-  image.dataset.url = URL.createObjectURL(file); image.src = image.dataset.url; image.hidden = false;
-}
-async function uploadLogo(file, status) {
-  const problem = logoProblem(file); if (problem) throw Object.assign(Error(problem),{shown:true});
-  status.textContent = 'Uploading logo\u2026';
-  const prepared = (await prepareUpload({draft_id:null,slot:'logo',name:file.name,size:file.size,content_type:file.type})).data;
-  const url = new URL(prepared.upload_url);
-  if (prepared.environment !== config.environment || !/^[0-9a-f]{32}$/.test(prepared.asset?.id || '') || prepared.asset.slot !== 'logo' ||
-      url.protocol !== 'https:' || url.hostname !== 'storage.googleapis.com' || url.username || url.password) throw Error('Invalid upload response');
-  await new Promise((resolve,reject) => {
-    const request = new XMLHttpRequest();
-    request.open('PUT',url.href); request.setRequestHeader('Content-Type',file.type); request.timeout = 5 * 60 * 1000;
-    request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(Error('Storage returned HTTP ' + request.status));
-    request.onerror = request.ontimeout = request.onabort = () => reject(Error('Upload interrupted'));
-    request.send(file);
-  });
-  status.textContent = 'Checking the logo\u2026';
-  const done = (await completeUpload({asset_id:prepared.asset.id})).data;
-  if (done.environment !== config.environment || done.asset?.id !== prepared.asset.id || done.asset.status !== 'ready') throw Error('Invalid completion');
-  return prepared.asset.id;
-}
-async function showSponsorLogo(row,button,status,stage) {
-  const id = row.id, run = generation;
-  const active = () => generation === run && section === 'sponsors' && selected === id;
-  button.disabled = true; status.textContent = 'Loading logo\u2026';
-  try {
-    const data = (await requestPublishedPreview({sponsor_id:id})).data, url = new URL(data?.url);
-    if (!active()) return;
-    if (data.environment !== config.environment || data.sponsor_id !== id || data.is_preview !== true || data.display_recorded !== false ||
-        url.origin + url.pathname !== row.logo_url || !url.searchParams.has('X-Goog-Signature')) throw Error('Invalid preview');
-    const image = node('img'); image.src = url.href; image.alt = (row.name || 'Sponsor') + ' logo'; image.referrerPolicy = 'no-referrer';
-    stage.replaceChildren(image); status.textContent = 'Uploaded logo. Preview only.';
-  } catch (error) {
-    if (active()) status.textContent = 'The logo could not be shown' + (error?.code ? ' (' + String(error.code).replace(/^functions\//,'') + ')' : '') + '.';
-  } finally { if (active()) button.disabled = false; }
-}
 function sponsorEditPanel(row) {
   if (!user || !catalog || editor || section !== 'sponsors' || selected !== row.id) return;
   const existing = $('sponsor-edit-panel'); if (existing) existing.remove();
   const panel = node('section',undefined,'note'); panel.id = 'sponsor-edit-panel';
   panel.append(node('h3','Edit sponsor'));
-  const form = node('form'), nameLabel = node('label','Name'), logoLabel = node('label','Replace logo (optional)');
-  const nameInput = node('input'), logoInput = node('input'), logoImage = node('img',undefined,'logo-preview');
-  nameInput.required = true; nameInput.maxLength = 200;
-  logoInput.type = 'file'; logoInput.accept = LOGO_TYPES.join(','); logoImage.hidden = true; logoImage.alt = 'New logo preview';
-  nameInput.value = row.name;
-  nameLabel.append(nameInput); logoLabel.append(logoInput,node('small','JPEG, PNG or WebP \u00b7 up to 2 MB. Leave empty to keep the current logo.','field-help'),logoImage);
-  // Whether the logo sits on a white card in the ad (the default) or directly on the navy background.
-  const whiteLabel = node('label',undefined,'checkbox-line'), whiteInput = node('input'), onWhite = row.logo_on_white !== false;
-  whiteInput.type = 'checkbox'; whiteInput.checked = onWhite;
-  whiteLabel.append(whiteInput,document.createTextNode(' Show a background card behind the logo'));
-  const startColour = row.logo_background || '#FFFFFF', colour = colourPair(startColour,'Logo background colour');
-  const colourLabel = node('label','Logo background colour'); colourLabel.append(colour.wrap); colourLabel.hidden = !onWhite;
-  whiteInput.addEventListener('change',() => { colourLabel.hidden = !whiteInput.checked; });
-  let uploaded = null;
+  const form = node('form'), nameLabel = node('label','Name'), logoLabel = node('label','HTTPS logo link');
+  const nameInput = node('input'), logoInput = node('input');
+  nameInput.required = logoInput.required = true; nameInput.maxLength = 200;
+  logoInput.maxLength = 2048; logoInput.type = 'url';
+  nameInput.value = row.name; logoInput.value = row.logo_url;
+  nameLabel.append(nameInput); logoLabel.append(logoInput);
   const status = node('p'); status.setAttribute('role','status');
   const review = node('button','Review changes'); review.type = 'submit';
   const cancel = node('button','Cancel','related'); cancel.type = 'button';
   const summary = node('div');
-  form.append(nameLabel,logoLabel,whiteLabel,colourLabel,review,cancel,status,summary); panel.append(form); $('details').append(panel);
+  form.append(nameLabel,logoLabel,review,cancel,status,summary); panel.append(form); $('details').append(panel);
   let busy = false, ticket = 0;
   cancel.onclick = () => { ++ticket; panel.remove(); };
-  nameInput.oninput = whiteInput.onchange = colour.wrap.oninput = () => { ++ticket; summary.replaceChildren(); status.textContent = ''; };
-  logoInput.onchange = () => {
-    ++ticket; uploaded = null; summary.replaceChildren();
-    const file = logoInput.files?.[0]; showLocalLogo(file,logoImage);
-    status.textContent = file ? logoProblem(file) : '';
-  };
+  nameInput.oninput = logoInput.oninput = () => { ++ticket; summary.replaceChildren(); status.textContent = ''; };
   form.onsubmit = async event => {
     event.preventDefault(); if (busy || !form.reportValidity()) return;
-    const file = logoInput.files?.[0], name = nameInput.value.trim(), white = whiteInput.checked;
-    if (white && !colour.valid()) { status.textContent = 'Enter a background colour like #FFFFFF.'; return; }
-    const bg = white ? colour.read() : startColour, bgChanged = white && bg !== startColour;
-    if (name === row.name && !file && white === onWhite && !bgChanged) { status.textContent = 'Change the name, logo, or logo background to continue.'; return; }
-    if (file && logoProblem(file)) { status.textContent = logoProblem(file); return; }
+    const fields = {name:nameInput.value.trim(),logo_url:logoInput.value.trim()};
+    if (fields.name === row.name && fields.logo_url === row.logo_url) {
+      status.textContent = 'Change the name or logo link to continue.'; return;
+    }
     const run = generation, uid = user.uid, id = row.id, current = ++ticket;
     const active = () => generation === run && user?.uid === uid && panel.isConnected &&
       section === 'sponsors' && selected === id && ticket === current;
     busy = true; review.disabled = true; summary.replaceChildren(); status.textContent = 'Preparing sponsor review...';
     try {
-      if (file && !uploaded) uploaded = await uploadLogo(file,status);
-      if (!active()) return;
-      const fields = {name, ...(file ? {logo_asset_id:uploaded} : {}), ...(white !== onWhite ? {logo_on_white:white} : {}), ...(bgChanged ? {logo_background:bg} : {})};
-      status.textContent = 'Preparing sponsor review...';
       const prepared = (await requestSponsorEdit({action:'prepare',target_id:id,fields})).data;
       if (!active()) return;
       if (prepared?.environment !== config.environment || prepared.target_id !== id ||
-          !/^[0-9a-f]{64}$/.test(prepared.confirmation || '') || prepared.after?.name !== name ||
-          (file ? !isUploadedLogo(prepared.after?.logo_url) : prepared.after?.logo_url !== row.logo_url) ||
-          prepared.after?.enabled !== row.enabled || (prepared.after?.logo_on_white ?? true) !== white ||
-          (bgChanged && prepared.after?.logo_background !== bg)) throw Error('Invalid review');
-      summary.append(node('p','Name: ' + (name === row.name ? name + ' (unchanged)' : row.name + ' \u2192 ' + name)),
-        node('p','Logo: ' + (file ? 'replaced with ' + file.name : 'unchanged')),
-        node('p','Background card behind logo: ' + (white ? 'On, ' + bg : 'Off') + (white === onWhite && !bgChanged ? ' (unchanged)' : '')),
-        node('p','Enabled remains ' + (row.enabled ? 'Yes' : 'No') + '.'));
+          !/^[0-9a-f]{64}$/.test(prepared.confirmation || '') ||
+          prepared.after?.name !== fields.name || prepared.after?.logo_url !== fields.logo_url ||
+          prepared.after?.enabled !== row.enabled) throw Error('Invalid review');
+      summary.append(node('p','Name: ' + row.name + ' → ' + fields.name),
+        node('p','Logo: ' + row.logo_url + ' → ' + fields.logo_url),
+        node('p','Enabled remains ' + (row.enabled ? 'Yes' : 'No') + '. Check that the new logo image loads before confirming.'));
       const confirm = node('button','Confirm sponsor changes'); confirm.type = 'button'; summary.append(confirm);
       confirm.onclick = async () => {
-        if (busy || !active() || name !== nameInput.value.trim() || file !== logoInput.files?.[0] || white !== whiteInput.checked ||
-            (white && colour.read() !== bg)) return;
+        if (busy || !active() || fields.name !== nameInput.value.trim() || fields.logo_url !== logoInput.value.trim()) return;
         busy = true; confirm.disabled = review.disabled = cancel.disabled = true; status.textContent = 'Saving sponsor changes...';
         try {
           const receipt = (await requestSponsorEdit({action:'update',target_id:id,fields,confirmation:prepared.confirmation})).data;
@@ -1108,8 +927,8 @@ function sponsorEditPanel(row) {
       };
       status.textContent = 'Review ready. Nothing has changed yet.';
     } catch (error) {
-      if (active()) status.textContent = error?.shown ? error.message : error?.code?.includes('aborted') ? 'Sponsor changed. Refresh and review again.' :
-        checkReason(error,'Review could not be prepared. Check the name, the logo file, and your connection.');
+      if (active()) status.textContent = error?.code?.includes('aborted') ? 'Sponsor changed. Refresh and review again.' :
+        'Review could not be prepared. Check the name, HTTPS logo link, and connection.';
     } finally { busy = false; if (panel.isConnected) review.disabled = false; }
   };
   nameInput.focus(); panel.scrollIntoView?.({block:'nearest'});
@@ -1127,8 +946,7 @@ function openSponsorCreate() {
   const bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes);
   sponsorCreate = {request_id:Array.from(bytes,value => value.toString(16).padStart(2,'0')).join(''),prepared:null};
   ++sponsorCreateTicket; sponsorCreateLock(false);
-  $('sponsor-create-name').value = ''; $('sponsor-create-logo').value = ''; $('sponsor-create-logo-white').checked = true;
-  $('sponsor-create-bg').value = '#FFFFFF'; $('sponsor-create-bg-picker').value = '#FFFFFF'; $('sponsor-create-bg-label').hidden = false; showLocalLogo(null,$('sponsor-create-logo-preview'));
+  $('sponsor-create-name').value = ''; $('sponsor-create-logo').value = '';
   $('sponsor-create-status').textContent = '';
   $('sponsor-create-summary').replaceChildren(); $('sponsor-create-summary').hidden = true;
   $('sponsor-create').hidden = false; $('sponsor-create').scrollIntoView?.({block:'start'}); $('sponsor-create-name').focus();
@@ -1137,16 +955,15 @@ async function createSponsor(confirming = false) {
   if (!user || !catalog || !sponsorCreate || sponsorCreateBusy || editor) return;
   if (!$('sponsor-create-form').reportValidity()) return;
   const current = sponsorCreate, run = generation, uid = user.uid, currentCatalog = catalog;
-  const name = $('sponsor-create-name').value.trim(), file = $('sponsor-create-logo').files?.[0];
-  if (!name || name.length > 200 || /[\u0000-\u001f\u007f]/.test(name)) {
+  const values = {name:$('sponsor-create-name').value.trim(),logo_url:$('sponsor-create-logo').value.trim()};
+  if (!values.name || values.name.length > 200 || /[\u0000-\u001f\u007f]/.test(values.name)) {
     $('sponsor-create-status').textContent = 'Enter a name of 1 to 200 characters without control characters.'; return;
   }
-  if (logoProblem(file)) { $('sponsor-create-status').textContent = logoProblem(file); return; }
-  // The logo uploads once per chosen file; the review and creation both use that upload.
-  if (current.logoFile !== file) { current.logoFile = file; current.logoId = null; }
-  const onWhite = $('sponsor-create-logo-white').checked, bg = $('sponsor-create-bg').value.trim().toUpperCase();
-  if (onWhite && !/^#[0-9A-F]{6}$/.test(bg)) { $('sponsor-create-status').textContent = 'Enter a background colour like #FFFFFF.'; return; }
-  const values = {name, logo_asset_id:current.logoId, logo_on_white:onWhite, ...(onWhite && bg !== '#FFFFFF' ? {logo_background:bg} : {})};
+  try {
+    const logo = new URL(values.logo_url);
+    if (logo.protocol !== 'https:' || !logo.hostname || logo.username || logo.password ||
+        values.logo_url.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(values.logo_url)) throw Error();
+  } catch { $('sponsor-create-status').textContent = 'Enter a complete HTTPS logo link without whitespace or embedded credentials.'; return; }
   if (confirming && (!current.prepared || JSON.stringify(current.prepared.fields) !== JSON.stringify(values))) {
     sponsorCreateInvalidate(); return;
   }
@@ -1156,11 +973,6 @@ async function createSponsor(confirming = false) {
   sponsorCreateLock(true);
   $('sponsor-create-status').textContent = confirming ? 'Creating disabled sponsor...' : 'Reviewing sponsor details...';
   try {
-    if (!values.logo_asset_id) {
-      values.logo_asset_id = current.logoId = await uploadLogo(file,$('sponsor-create-status'));
-      if (!active()) return;
-      $('sponsor-create-status').textContent = 'Reviewing sponsor details...';
-    }
     const data = (await requestSponsorCreate({action:confirming ? 'create' : 'prepare',request_id:current.request_id,fields:values,
       ...(confirming ? {confirmation:prepared.confirmation} : {})})).data;
     if (!active()) return;
@@ -1176,8 +988,7 @@ async function createSponsor(confirming = false) {
     }
     if (data?.environment !== config.environment || data.enabled !== false || !/^sponsor-[0-9a-f]{64}$/.test(data.new_target_id || '') ||
         !/^[0-9a-f]{64}$/.test(data.confirmation || '') || data.sponsor?.enabled !== false ||
-        data.sponsor.name !== values.name || !isUploadedLogo(data.sponsor.logo_url) || data.sponsor.logo_on_white !== values.logo_on_white ||
-        (data.sponsor.logo_background ?? undefined) !== values.logo_background ||
+        data.sponsor.name !== values.name || data.sponsor.logo_url !== values.logo_url ||
         !Array.isArray(data.warnings) || data.warnings.length > 10 || data.warnings.some(v => typeof v !== 'string' || v.length > 1000)) throw Error('Invalid sponsor summary');
     current.prepared = {fields:values,confirmation:data.confirmation,target_id:data.new_target_id};
     sponsorCreateLock(false);
@@ -1190,9 +1001,9 @@ async function createSponsor(confirming = false) {
     if (error?.code?.includes('aborted')) {
       current.prepared = null; $('sponsor-create-summary').replaceChildren(); $('sponsor-create-summary').hidden = true;
     }
-    $('sponsor-create-status').textContent = error?.shown ? error.message : error?.code?.includes('aborted') ? 'The form or catalog changed. Review the sponsor again.' :
+    $('sponsor-create-status').textContent = error?.code?.includes('aborted') ? 'The form or catalog changed. Review the sponsor again.' :
       confirming ? 'Creation could not be confirmed. Refresh the library to check whether the sponsor was created before starting a new form.' :
-      checkReason(error,'The review could not be prepared. Check the name, the logo file, and your connection, then try again.');
+      'The review could not be prepared. Check the name, HTTPS logo link, connection, and test service access, then try again.';
   } finally { if (sponsorCreate === current && generation === run && user?.uid === uid) sponsorCreateLock(false); }
 }
 async function pauseCreative(row,button) {
@@ -1333,87 +1144,47 @@ function updateCampaigns() {
 }
 function matchesStatus(row) {
   const status = $('record-status').value;
-  return status === 'all' || status === 'archived' && row.archived === true || status === 'active' && row.archived !== true || status === 'approved' && row.approved === true || status === 'unapproved' && row.approved === false || status === 'awaiting' && row.approved === false && row.enabled === false && row.archived !== true || status === 'enabled' && row.enabled === true || status === 'disabled' && row.enabled === false;
-}
-function showSummary(shown, total, label, extra) {
-  const summary = $('summary');
-  summary.replaceChildren('Showing ' + shown + ' of ' + total + ' ' + label + (extra ? ' \u00b7 ' + extra : ''));
-  if (shown >= total) return;
-  const more = node('button','Show more','link-button'); more.type = 'button';
-  more.onclick = () => {
-    visibleCount = shown + PAGE_SIZE; render();
-    $('records').children[shown]?.querySelector('button')?.focus();
-  };
-  summary.append(' \u00b7 ',more);
+  return status === 'all' || status === 'archived' && row.archived === true || status === 'active' && row.archived !== true || status === 'approved' && row.approved === true || status === 'unapproved' && row.approved === false || status === 'enabled' && row.enabled === true || status === 'disabled' && row.enabled === false;
 }
 function renderTable(rows) {
-  const columns = section === 'campaigns' ? ['Campaign','Approval','Enabled','Platforms','Exposure share','Creatives'] :
-    section === 'creatives' ? ['Creative','Approval','Enabled','Platforms','Rotation weight'] :
+  const columns = section === 'campaigns' ? ['Campaign','Approval','Enabled','Platforms','Exposure share','Ad creatives'] :
+    section === 'creatives' ? ['Ad creative','Approval','Enabled','Platforms','Rotation weight'] :
     section === 'sponsors' ? ['Sponsor','Enabled','Campaigns'] : ['Draft','Type','Saved','Revision'];
-  const numeric = ['Creatives','Rotation weight','Campaigns','Revision'];
-  const header = node('tr'); for (const title of columns) header.append(node('th',title,numeric.includes(title) ? 'num' : undefined));
+  const header = node('tr'); for (const title of columns) header.append(node('th',title));
   $('record-head').replaceChildren(header); $('records').replaceChildren();
-  if (!rows.length) { const tr = node('tr'), td = node('td','No records match these filters.','empty'); td.colSpan = columns.length; tr.append(td); $('records').append(tr); return 0; }
-  const shown = Math.min(rows.length, Math.max(visibleCount, rows.findIndex(row => row.id === selected) + 1));
-  for (const row of rows.slice(0, shown)) {
+  if (!rows.length) { const tr = node('tr'), td = node('td','No records match these filters.','empty'); td.colSpan = columns.length; tr.append(td); $('records').append(tr); return; }
+  for (const row of rows) {
     const tr = node('tr',undefined,row.id === selected ? 'selected' : '');
     const td = node('td'), button = node('button',row.name || row.id,'name-button');
     button.setAttribute('aria-pressed',String(row.id === selected)); button.onclick = () => selectRecord(row.id); td.append(button);
     const parent = section === 'campaigns' ? name('sponsors',row.sponsor_id) : section === 'creatives' ? name('campaigns',row.campaign_id) : row.id;
-    td.append(node('small',parent,['sponsors','drafts'].includes(section) ? 'mono' : undefined));
+    td.append(node('small',parent));
     if (row.archived || section === 'drafts' && row.status === 'archived') td.append(node('small','Archived'));
     tr.append(td);
     const approval = value => { const cell = node('td'); cell.append(node('span',value === true ? 'Approved' : value === false ? 'Not approved' : 'Not set',value === true ? 'badge' : 'badge draft')); return cell; };
-    const enabled = value => { const cell = node('td'); cell.append(node('span',value === true ? 'Yes' : value === false ? 'No' : 'Not set',value === true ? 'state on' : 'state')); return cell; };
-    const platforms = list => { const cell = node('td'); if (!list?.length) cell.textContent = list ? 'None' : 'Not set'; for (const p of list || []) cell.append(node('span',p === 'ios' ? 'iOS' : 'Android','chip')); return cell; };
+    const enabled = value => node('td',value === true ? 'Yes' : value === false ? 'No' : 'Not set');
     if (section === 'campaigns') {
       const shares = [...new Set((row.share_schedule || []).map(entry => entry.percent == null ? 'Not set' : entry.percent + '%'))].join(', ') || 'Not set';
-      const shareCell = node('td'), percents = [...new Set((row.share_schedule || []).map(entry => entry.percent))];
-      if (percents.length === 1 && Number.isFinite(percents[0])) {
-        const bar = node('span',undefined,'share-bar'); bar.style.setProperty('--share',Math.max(0,Math.min(100,percents[0])) + '%');
-        shareCell.append(bar,node('span',percents[0] + '%'));
-      } else shareCell.textContent = shares;
-      // Count matches "View creatives" (active only); archived creatives are shown separately.
-      const linked = catalog.creatives.filter(item => item.campaign_id === row.id), archivedCount = linked.filter(item => item.archived === true).length;
-      const countCell = node('td',String(linked.length - archivedCount),'num');
-      if (archivedCount) countCell.append(node('small',' +' + archivedCount + ' archived'));
-      tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),shareCell,countCell);
-    } else if (section === 'creatives') tr.append(approval(row.approved),enabled(row.enabled),platforms(row.platforms),node('td',display('rotation_weight',row.rotation_weight),'num'));
-    else if (section === 'sponsors') tr.append(enabled(row.enabled),node('td',String(catalog.campaigns.filter(item => item.sponsor_id === row.id).length),'num'));
-    else tr.append(node('td',row.kind === 'creative' ? 'Creative draft' : 'Campaign draft'),node('td',localTime(row.updated_at)),node('td',String(row.revision),'num'));
+      tr.append(approval(row.approved),enabled(row.enabled),node('td',display('platforms',row.platforms)),node('td',shares),node('td',String(catalog.creatives.filter(item => item.campaign_id === row.id).length)));
+    } else if (section === 'creatives') tr.append(approval(row.approved),enabled(row.enabled),node('td',display('platforms',row.platforms)),node('td',display('rotation_weight',row.rotation_weight)));
+    else if (section === 'sponsors') tr.append(enabled(row.enabled),node('td',String(catalog.campaigns.filter(item => item.sponsor_id === row.id).length)));
+    else tr.append(node('td',row.kind === 'creative' ? 'Creative draft' : 'Campaign draft'),node('td',localTime(row.updated_at)),node('td',String(row.revision)));
     tr.onclick = event => { if (!event || event.target !== button) selectRecord(row.id); };
     $('records').append(tr);
   }
-  return shown;
-}
-// One count card for the section on screen.
-function sectionStat() {
-  const card = document.querySelector('.stats'); if (!card) return;
-  card.hidden = section === 'media';
-  if (section === 'media') return;
-  const rows = section === 'drafts' ? drafts : catalog[section];
-  const archived = section === 'drafts' ? rows.filter(row => row.status === 'archived').length : rows.filter(row => row.archived === true).length;
-  const active = rows.length - archived;
-  const enabled = section === 'drafts' ? null : rows.filter(row => row.archived !== true && row.enabled === true && (section === 'sponsors' || row.approved === true)).length;
-  $('stat-label').textContent = (archiveMode ? 'Archived ' : '') + ({campaigns:'campaigns',creatives:'creatives',sponsors:'sponsors',drafts:'drafts'})[section].replace(/^./, letter => archiveMode ? letter : letter.toUpperCase());
-  $('stat-count').textContent = String(archiveMode ? archived : active);
-  $('stat-subtotal').textContent = archiveMode ? active + ' active' :
-    section === 'drafts' ? 'Not served to users · ' + archived + ' archived' :
-    enabled + (section === 'sponsors' ? ' enabled' : ' approved and enabled') + ' · ' + archived + ' archived';
-}
-// Only the create buttons that belong to the section on screen.
-function createButtons() {
-  const show = archiveMode || section === 'media' || section === 'drafts' ? [] :
-    ({campaigns:['new-campaign'],creatives:['new-creative'],sponsors:['new-sponsor']})[section] || [];
-  for (const id of ['new-campaign','new-creative','new-sponsor']) $(id).hidden = !show.includes(id);
 }
 function render() {
   if (!catalog || !user) return;
   let archiveTabs = $('archive-section-tabs');
   if (!archiveTabs) {
+    if (!$('archive-picker-style')) {
+      const style = document.createElement('style'); style.id = 'archive-picker-style';
+      style.textContent = '#archive-section-tabs{background:#fff;border:1px solid #d3dfef;border-radius:16px;padding:5px;margin:0 0 22px;gap:4px}#archive-section-tabs button{background:transparent;color:#172747;border:0;border-radius:11px;padding:11px 22px}#archive-section-tabs button[aria-pressed="true"]{background:#cfe2fb;color:#172747}';
+      document.head.append(style);
+    }
     archiveTabs = node('nav',undefined,'tabs'); archiveTabs.id = 'archive-section-tabs';
     archiveTabs.setAttribute('aria-label','Archive sections');
-    for (const [type,label] of [['sponsors','Sponsors'],['campaigns','Campaigns'],['creatives','Creatives'],['drafts','Drafts']]) {
+    for (const [type,label] of [['sponsors','Sponsors'],['campaigns','Campaigns'],['creatives','Ad creatives'],['drafts','Drafts']]) {
       const tab = node('button',label); tab.type = 'button'; tab.onclick = () => switchArchive(type); archiveTabs.append(tab);
     }
     const stats = document.querySelector('.stats'); stats?.parentNode?.insertBefore(archiveTabs,stats);
@@ -1421,13 +1192,20 @@ function render() {
   archiveTabs.hidden = !archiveMode;
   $('tab-media').setAttribute('aria-pressed', String(section === 'media' && !archiveMode));
   if (section === 'media') { renderMediaLibrary(); return; }
-  if (archiveMode) for (const tab of archiveTabs.children) tab.setAttribute('aria-pressed',String(tab.textContent === ({sponsors:'Sponsors',campaigns:'Campaigns',creatives:'Creatives',drafts:'Drafts'})[section]));
-  const titles = {campaigns:'Campaigns',creatives:'Creatives',sponsors:'Sponsors',drafts:'Drafts'};
+  if (archiveMode) for (const tab of archiveTabs.children) tab.setAttribute('aria-pressed',String(tab.textContent === ({sponsors:'Sponsors',campaigns:'Campaigns',creatives:'Ad creatives',drafts:'Drafts'})[section]));
+  const titles = {campaigns:'Campaigns',creatives:'Ad creatives',sponsors:'Sponsors',drafts:'Drafts'};
   $('browse-title').textContent = archiveMode ? 'Archive · ' + titles[section] : titles[section];
   $('browse-description').textContent = archiveMode ? 'Archived records are kept here separately from active work.' : section === 'drafts' ? 'Continue saved work without changing ad delivery.' : section === 'campaigns' ? 'Manage campaigns and the ads within them.' : section === 'creatives' ? 'Manage the ads within your campaigns.' : 'Inspect sponsor records and their campaigns.';
   $('library-search').placeholder = 'Search ' + titles[section].toLowerCase() + ' by name or ID';
-  sectionStat();
-  createButtons();
+  $('campaign-count').textContent = String(catalog.campaigns.length);
+  $('creative-count').textContent = String(catalog.creatives.length);
+  $('draft-count').textContent = String(drafts.length);
+  $('campaign-subtotal').textContent = catalog.campaigns.filter(row => row.enabled && !row.archived).length + ' enabled · ' + catalog.campaigns.filter(row => row.archived).length + ' archived';
+  $('creative-subtotal').textContent = catalog.creatives.filter(row => row.enabled && row.approved && !row.archived).length + ' approved and enabled';
+  $('draft-subtotal').textContent = 'Not served to users';
+  $('guide-sponsor-status').textContent = catalog.sponsors.filter(row => row.enabled && !row.archived).length + ' enabled';
+  $('guide-campaign-status').textContent = catalog.campaigns.filter(row => row.enabled && row.approved && !row.archived).length + ' active';
+  $('guide-creative-status').textContent = catalog.creatives.filter(row => row.enabled && row.approved && !row.archived).length + ' active';
   $('record-status').disabled = archiveMode;
   $('tab-archive').setAttribute('aria-pressed',String(archiveMode));
   $('tab-drafts').setAttribute('aria-pressed',String(section === 'drafts' && !archiveMode));
@@ -1441,12 +1219,12 @@ function render() {
   const currentRow = chooseRow(rows);
   for (const type of Object.keys(fields)) $('tab-' + type).setAttribute('aria-pressed',String(section === type && !archiveMode));
   $('campaign-filter').disabled = section === 'sponsors';
-  showSummary(renderTable(rows),rows.length,section,catalog.sponsors.length + ' sponsors, ' + catalog.campaigns.length + ' campaigns, ' + catalog.creatives.length + ' creatives in this ' + config.catalogLabel);
+  $('summary').textContent = rows.length + ' ' + section + ' \u00b7 ' + catalog.sponsors.length + ' sponsors, ' + catalog.campaigns.length + ' campaigns, ' + catalog.creatives.length + ' creatives in this ' + config.catalogLabel;
+  renderTable(rows);
   if (currentRow) detail(currentRow); else $('details').replaceChildren(node('p','No records match these filters.','empty'));
 }
 function renderMediaLibrary() {
   archiveMode = false;
-  sectionStat(); createButtons();
   $('browse-title').textContent = 'Media library';
   $('browse-description').textContent = 'Private creative files organized by sponsor and folder.';
   $('library-search').placeholder = 'Search media by filename or ID';
@@ -1487,6 +1265,7 @@ function renderMediaLibrary() {
   const create = node('button','Create folder'); create.type = 'submit'; form.append(sponsor,nameInput,parent,create);
   const status = node('p',undefined,'muted'); form.onsubmit = async event => { event.preventDefault(); if (!sponsor.value) { status.textContent = 'Choose a sponsor first.'; return; } create.disabled = true; status.textContent = 'Creating folder…'; try { const result = await createMediaFolder({name:nameInput.value.trim(),sponsor_id:sponsor.value,parent_id:parent.value || null}); mediaLibrary.folders.push(result.data.folder); nameInput.value = ''; sponsor.dispatchEvent(new Event('change')); status.textContent = 'Folder created.'; renderMediaLibrary(); } catch { status.textContent = 'Folder could not be created. Check your access and try again.'; } finally { create.disabled = false; } };
   panel.append(form,status); const list = node('ul'); for (const folder of mediaLibrary.folders) { const li = node('li',folder.name + (folder.parent_id ? ' (subfolder)' : '') + ' · ' + (catalog.sponsors.find(row => row.id === folder.sponsor_id)?.name || folder.sponsor_id)); list.append(li); } panel.append(list); $('details').append(panel);
+  $('campaign-count').textContent = String(catalog.campaigns.length); $('creative-count').textContent = String(catalog.creatives.length); $('draft-count').textContent = String(drafts.length);
 }
 async function load() {
   if (!user) return;
@@ -1548,10 +1327,11 @@ function renderDrafts() {
   const rows = drafts.filter(matchesSearch).filter(row => status === 'all' ||
     status === 'archived' && row.status === 'archived' || status === 'active' && row.status === 'draft');
   const currentDraft = chooseRow(rows);
-  showSummary(renderTable(rows),rows.length,'drafts','Drafts are shown separately from catalog filters and do not serve ads.'); $('details').replaceChildren();
+  $('summary').textContent = rows.length + ' drafts \u00b7 Drafts are shown separately from catalog filters and do not serve ads.';
+  renderTable(rows); $('details').replaceChildren();
   const draft = currentDraft;
   if (!draft) { $('details').append(node('p','No drafts match this search.','empty')); return; }
-  $('details').append(detailHeader(draft.name,draft.id,draft.status === 'archived' ? 'Archived draft' : draft.kind === 'creative' ? 'Creative draft' : 'Campaign draft',''));
+  $('details').append(node('h2',draft.name));
   const metadata = node('dl');
   for (const [title,value] of [['Saved',localTime(draft.updated_at)],['Revision',String(draft.revision)],
     ['Staff ID',draft.updated_by],['Draft ID',draft.id],['Status',draft.status === 'archived' ? 'Archived' : draft.target_id ? 'Draft of existing record: ' + draft.target_id : 'Draft for a new record']]) {
@@ -1562,8 +1342,7 @@ function renderDrafts() {
   button.disabled = draft.status === 'archived';
   button.onclick = () => readDraft(draft.id, button);
   $('details').append(button);
-  arrangeDetailActions();
-  const area = moreActions(draft.status === 'archived');
+  const area = node('div',undefined,'lifecycle-actions');
   const archive = node('button',draft.status === 'archived' ? 'Restore draft' : 'Archive draft');
   archive.onclick = () => manageRecord('draft',draft.id,draft.status === 'archived' ? 'restore' : 'archive',area);
   area.append(archive);
@@ -1624,54 +1403,38 @@ function editField(parent, key, value, choices = null) {
       const wrap = node('label'); wrap.append(input,document.createTextNode(text)); control.append(wrap); return input;
     });
     read = () => inputs.filter(input => input.checked).map(input => input.value);
-  } else if (key === 'button_color') {
-    // A brand colour for the main button; blank uses the standard navy.
-    control = node('div',undefined,'colour-field'); control.id = id;
-    const picker = node('input'), text = node('input');
-    picker.type = 'color'; picker.value = value || BUTTON_DEFAULT; picker.setAttribute('aria-label','Pick button colour');
-    text.maxLength = 7; text.placeholder = BUTTON_DEFAULT + ' (standard)'; text.value = value || ''; text.setAttribute('aria-label','Button colour code');
-    picker.oninput = () => { text.value = picker.value.toUpperCase(); };
-    text.oninput = () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) picker.value = text.value; };
-    control.append(picker,text);
-    read = () => text.value.trim() ? text.value.trim().toUpperCase() : null;
-  } else if (key === 'module' && parent.classList.contains('targeting-grid')) {
-    // Campaigns can target several modules of one exam. Nothing ticked means all modules.
-    box.classList.add('wide');
-    control = node('div',undefined,'choices module-choices'); control.id = id; control.setAttribute('role','group');
+  } else if (COLOR_KEYS.includes(key)) {
+    // Colour: a picker plus the #RRGGBB code. Empty = the app's standard colour.
+    control = node('div',undefined,'color-field'); control.id = id; control.setAttribute('role','group');
     label.id = id + '-label'; control.setAttribute('aria-labelledby',label.id); label.removeAttribute('for');
-    const chosen = value == null ? [] : [value].flat();
-    const hint = node('p','Choose an exam first to pick modules. With no exam, the campaign covers all modules.','field-help module-hint');
-    control.append(hint);
-    const known = Object.entries(MODULES).flatMap(([exam,list]) => list.map(([option,text]) => [option,text,exam]));
-    for (const existing of chosen) if (!known.some(([option]) => option === existing)) known.push([existing,existing + ' (not used by the app)','']);
-    const inputs = known.map(([option,text,exam]) => {
-      const input = node('input'); input.type = 'checkbox'; input.value = option; input.checked = chosen.includes(option);
-      const wrap = node('label'); wrap.dataset.exam = exam; wrap.append(input,document.createTextNode(text.replace(/^(EMIGS|FLS) /,''))); control.append(wrap); return input;
-    });
-    // One module is stored as text, several as a list, none as "all modules".
-    read = () => { const ticked = inputs.filter(input => input.checked && !input.parentElement.hidden).map(input => input.value);
-      return ticked.length === 0 ? null : ticked.length === 1 ? ticked[0] : ticked; };
-  } else if (['placement','exam','module'].includes(key)) {
-    // Dropdowns use the exact values the app sends; blank exam or module means "all".
-    control = node('select');
-    control.append(new Option(({placement:'Choose a placement',exam:'All exams',module:'All modules'})[key],''));
-    if (key === 'module') for (const [exam,label] of EXAMS) {
-      const group = node('optgroup'); group.label = label; group.dataset.exam = exam;
-      for (const [option,text] of MODULES[exam]) group.append(new Option(text,option));
-      control.append(group);
-    } else for (const [option,text] of key === 'placement' ? PLACEMENTS : EXAMS) control.append(new Option(text,option));
-    if (value != null && !Array.from(control.options).some(option => option.value === String(value))) control.append(new Option(String(value) + ' (not used by the app)',String(value)));
-    control.value = value == null ? '' : String(value);
+    const picker = node('input'); picker.type = 'color'; picker.setAttribute('aria-label',(labels[key] || key) + ' picker');
+    const code = node('input'); code.type = 'text'; code.maxLength = 7; code.placeholder = 'Standard (e.g. #FFFFFF)';
+    code.setAttribute('aria-label',(labels[key] || key) + ' code'); code.spellcheck = false;
+    code.value = value ?? ''; picker.value = HEX_COLOR.test(code.value) ? code.value.toLowerCase() : '#1b2942';
+    const clear = node('button','Use standard','secondary'); clear.type = 'button';
+    const check = () => code.setCustomValidity(code.value === '' || HEX_COLOR.test(code.value) ? '' : 'Use a colour code like #1B2942.');
+    picker.oninput = () => { code.value = picker.value.toUpperCase(); check(); dirty = true; syncAdPreview(); };
+    code.oninput = () => { check(); if (HEX_COLOR.test(code.value)) picker.value = code.value.toLowerCase(); syncAdPreview(); };
+    clear.onclick = () => { code.value = ''; check(); dirty = true; invalidateReview(); syncAdPreview(); };
+    control.append(picker,code,clear); check();
+    read = () => code.value === '' ? null : code.value.toUpperCase();
+  } else if (STYLE_KEYS.includes(key)) {
+    control = node('select'); control.append(new Option('Standard',''));
+    for (const [option,text] of TEXT_STYLES) control.append(new Option(text,option));
+    if (value != null && !TEXT_STYLES.some(([option]) => option === value)) control.append(new Option(String(value) + ' (not recognised)',String(value)));
+    control.value = value ?? '';
     read = () => control.value === '' ? null : control.value;
-  } else if (choices || ['exclusive','video_muted_by_default','media_type','display_format'].includes(key)) {
+  } else if (key === 'display_format') {
     control = node('select');
-    control.append(new Option(({media_type:'Choose a media type',display_format:'Choose a display format'})[key] || 'Not set',''));
-    if (key === 'display_format') choices = [['square','Square'],['fullscreen','Fullscreen']];
+    control.append(new Option('Square','square'),new Option('Fullscreen','fullscreen'));
+    control.value = value ?? 'square';
+    read = () => value == null && control.value === 'square' ? null : control.value;
+  } else if (choices || ['exclusive','video_muted_by_default','media_type'].includes(key)) {
+    control = node('select'); control.append(new Option('Not set',''));
     const options = choices || (key === 'media_type' ? [['image','Image'],['video','Video']] : [['true','Yes'],['false','No']]);
     for (const [option,text] of options) control.append(new Option(text,option));
     if (value != null && !Array.from(control.options).some(option => option.value === String(value))) control.append(new Option(String(value) + ' (not in current catalog)',String(value)));
-    // Video is muted by default unless someone chooses otherwise.
-    control.value = value == null ? (key === 'video_muted_by_default' ? 'true' : '') : String(value);
+    control.value = value == null ? '' : String(value);
     read = () => control.value === '' ? null : ['exclusive','video_muted_by_default'].includes(key) ? control.value === 'true' : control.value;
   } else {
     control = node(['body_text','disclaimer_text','warning_text'].includes(key) ? 'textarea' : 'input');
@@ -1690,40 +1453,7 @@ function editField(parent, key, value, choices = null) {
   }
   if (!control.id) control.id = id;
   box.append(control); parent.append(box);
-  if (key === 'module') linkExamAndModule(parent);
   return read;
-}
-// Show only the chosen exam's modules; clear a module that belongs to a different exam.
-function linkExamAndModule(parent) {
-  const exam = parent.querySelector(':scope > .field-exam select'), checklist = parent.querySelector(':scope > .field-module .module-choices');
-  if (exam && checklist) {
-    // Show only the chosen exam's modules; untick any from another exam.
-    const filter = () => {
-      for (const wrap of checklist.querySelectorAll('label')) {
-        const on = !!exam.value && (wrap.dataset.exam === exam.value || (!wrap.dataset.exam && wrap.querySelector('input').checked));
-        wrap.hidden = !on; if (!on) wrap.querySelector('input').checked = false;
-      }
-      checklist.querySelector('.module-hint').hidden = !!exam.value;
-    };
-    exam.addEventListener('change',filter); filter(); return;
-  }
-  const module = parent.querySelector(':scope > .field-module select');
-  if (!exam || !module) return;
-  const groups = [...module.querySelectorAll('optgroup')];
-  const filter = () => {
-    const current = module.value;
-    for (const group of groups) group.remove();
-    for (const group of groups) if (!exam.value || group.dataset.exam === exam.value) module.append(group);
-    // "All exams" means all modules too, so a module is only kept while its specialty is chosen.
-    module.value = exam.value && [...module.options].some(option => option.value === current) ? current : '';
-  };
-  exam.addEventListener('change',filter);
-  // A module always belongs to a specialty: picking one under "All exams" selects its specialty.
-  module.addEventListener('change',() => {
-    const owner = module.selectedOptions[0]?.parentElement?.dataset?.exam;
-    if (owner && exam.value !== owner) { exam.value = owner; filter(); }
-  });
-  filter();
 }
 function editList(parent, key, values) {
   const box = node('fieldset',undefined,'wide'); box.append(node('legend',labels[key]));
@@ -1759,7 +1489,6 @@ function openEditor(draft) {
   }
   ++draftRequest; editor = structuredClone(draft); dirty = false; draftBusy = false;
   if (editor.kind === 'creative') editor.fields.media_assets ||= {};
-  savedMedia = {...(editor.fields.media_assets || {})};
   $('draft-fields').disabled = false; $('save-draft').disabled = false; $('close-draft').disabled = false; $('review-draft').disabled = false;
   $('draft-editor').hidden = false; $('browse-panel').hidden = true; $('reload-draft').hidden = true;
   $('draft-status').textContent = '';
@@ -1782,30 +1511,17 @@ function openEditor(draft) {
     grid.append(node('p','Rotation weight applies within a campaign, not to its exposure share.','wide field-help'));
     for (const [title,subtitle,keys] of [
       ['Copy','Headline, body, button and link',['eyebrow_text','headline','body_text','disclaimer_text','cta_text','click_url']],
-      ['Button and safety information','Button colour, boxed warning or safety link',['button_color','warning_title','warning_text','safety_link_text','safety_link_url']]
+      ['Media links','Format, type, links and mute setting',['display_format','media_type','video_muted_by_default','image_url','video_url','video_poster_image_url']],
+      ['Design','Colours and text styles (optional)',[...COLOR_KEYS, ...STYLE_KEYS]],
+      ['Safety information','Boxed warning or safety link (optional)',SAFETY_KEYS]
     ]) {
       const panel = disclosure(title,subtitle,keys.length + ' fields');
       const content = node('div',undefined,'field-grid'); panel.append(content); root.append(panel);
+      if (title === 'Design') content.append(node('p','Leave anything empty for the standard look. The apps pick readable text and icon colours automatically when only a background is set. Fullscreen ads fill the phone screen: use tall images or videos (9:16, e.g. 1080 \u00d7 1920).','wide field-help'));
+      if (title === 'Safety information') content.append(node('p','Use either a boxed warning (title and text) or a safety link (button text and https address), not both. It appears under "Continue to quiz results".','wide field-help'));
+      if (title === 'Media links') content.append(node('p','Square = the card design. Fullscreen = the picture or video fills the screen with glass boxes for the text.','wide field-help'));
       for (const key of keys) parents[key] = content;
-      if (keys.includes('warning_title')) {
-        // The bottom of the ad shows nothing, a boxed warning, or a safety-information button.
-        panel.classList.add('safety-section');
-        const box = node('div',undefined,'editor-field wide'), label = node('label','Bottom of the ad'), choose = node('select');
-        choose.id = 'safety-mode'; label.htmlFor = choose.id;
-        choose.append(new Option('Nothing','none'),new Option('Boxed warning','warning'),new Option('Safety information button','safety'));
-        const f = draft.fields;
-        choose.value = f.warning_title || f.warning_text ? 'warning' : f.safety_link_url || f.safety_link_text ? 'safety' : 'none';
-        box.append(label,choose); content.append(box);
-      }
     }
-    const media = disclosure('Media','Format, type and files','');
-    media.classList.add('media-section'); media.open = true;
-    const content = node('div',undefined,'field-grid'); media.append(content); root.append(media);
-    for (const key of ['display_format','media_type','video_muted_by_default']) parents[key] = content;
-    // Published file links are kept and sent unchanged, but are not typed by hand.
-    const links = node('div'); links.hidden = true; media.append(links);
-    for (const key of ['image_url','video_url','video_poster_image_url']) parents[key] = links;
-    parents.mediaSection = media;
   }
   for (const key of fields[type].filter(key => !['approved','enabled'].includes(key))) {
     const choices = key === 'sponsor_id' ? catalog.sponsors.map(row => [row.id,row.name || row.id]) :
@@ -1813,23 +1529,9 @@ function openEditor(draft) {
     const parent = parents[key] || grid;
     readers.push([key,['share_schedule','creative_overrides'].includes(key) ? editList(parent,key,draft.fields[key]) : editField(parent,key,draft.fields[key],choices)]);
   }
-  editorRead = () => {
-    const values = Object.fromEntries(readers.map(([key,read]) => [key,read()]));
-    if (editor.kind !== 'creative') return values;
-    // Only the chosen bottom section is kept: a boxed warning or a safety link, never both.
-    const mode = $('safety-mode')?.value || 'none';
-    if (mode !== 'warning') values.warning_title = values.warning_text = null;
-    if (mode !== 'safety') values.safety_link_text = values.safety_link_url = null;
-    // One source per media slot: an uploaded file replaces the published link, and
-    // links for slots the chosen media type does not use are cleared.
-    const used = values.media_type === 'image' ? ['image'] : values.media_type === 'video' ? ['video','poster'] : null;
-    for (const [slot,key] of Object.entries(MEDIA_SLOTS)) {
-      if (editor.fields.media_assets[slot] || pendingMedia[slot] || (used && !used.includes(slot))) values[key] = null;
-      else if (values[key] == null && publishedLink(slot)) values[key] = publishedLink(slot);
-    }
-    return {...values, media_assets:{...editor.fields.media_assets}};
-  };
-  if (draft.kind === 'creative') uploadControls(parents.mediaSection);
+  editorRead = () => ({...Object.fromEntries(readers.map(([key,read]) => [key,read()]).filter(([key,value]) => value != null || !DESIGN_KEYS.includes(key))),
+    ...(editor.kind === 'creative' ? {media_assets:{...editor.fields.media_assets}} : {})});
+  if (draft.kind === 'creative') uploadControls();
   $('editor-title').tabIndex = -1; $('editor-title').focus();
 }
 function clearMediaPreview() {
@@ -1845,132 +1547,66 @@ function disclosure(title,subtitle,count) {
   summary.append(heading,node('span',count,'disclosure-count')); box.append(summary); return box;
 }
 function adPreviewScreen() {
-  // Mirrors the app: "Supported by", sponsor card, media card, body, main button, Keep Learning, bottom section.
   const screen = node('div',undefined,'phone-screen ad-preview-screen');
   const ad = node('div',undefined,'ad-preview');
-  ad.append(node('span','5','ad-preview-counter'),node('p','Supported by','ad-preview-supported'));
-  const sponsor = node('div',undefined,'ad-preview-sponsor'); sponsor.dataset.adSponsor = '';
+  ad.append(node('span','5','ad-preview-counter'));
+  for (const [field,tag] of [['eyebrow_text','p'],['headline','h3']]) {
+    const text = node(tag,undefined,'ad-preview-' + field); text.dataset.adCopy = field; ad.append(text);
+  }
   const media = node('div',undefined,'ad-preview-media');
   media.setAttribute('aria-label','Saved creative media');
-  const body = node('p',undefined,'ad-preview-body_text'); body.dataset.adCopy = 'body_text';
-  const cta = node('p',undefined,'ad-preview-cta_text'); cta.dataset.adCopy = 'cta_text';
-  const keep = node('p','Keep Learning','ad-preview-keep');
-  const warning = node('div',undefined,'ad-preview-warning'); warning.dataset.adWarning = '';
-  warning.append(node('strong'),node('span'));
-  const safety = node('div',undefined,'ad-preview-safety'); safety.dataset.adSafety = '';
-  ad.append(sponsor,media,body,cta,keep,warning,safety);
+  ad.append(media);
+  for (const field of ['body_text','cta_text','disclaimer_text']) {
+    const text = node('p',undefined,'ad-preview-' + field); text.dataset.adCopy = field; ad.append(text);
+  }
   screen.append(ad); return {screen,media};
-}
-// The parent campaign's sponsor: its name, and its uploaded logo once loaded.
-let previewSponsor = {id:null,name:'',logo:null};
-async function loadPreviewSponsor(campaignId) {
-  const campaign = catalog?.campaigns.find(row => row.id === campaignId);
-  const sponsor = campaign && catalog.sponsors.find(row => row.id === campaign.sponsor_id);
-  if (!sponsor) { previewSponsor = {id:null,name:'',logo:null}; return; }
-  if (previewSponsor.id === sponsor.id) return;
-  previewSponsor = {id:sponsor.id,name:sponsor.name || '',logo:null,onWhite:sponsor.logo_on_white !== false,background:sponsor.logo_background || '#FFFFFF'};
-  if (!isUploadedLogo(sponsor.logo_url)) { if (sponsor.logo_url && safeUrl(sponsor.logo_url)) previewSponsor.logo = sponsor.logo_url; return; }
-  try {
-    const data = (await requestPublishedPreview({sponsor_id:sponsor.id})).data, url = new URL(data?.url);
-    if (previewSponsor.id === sponsor.id && data.sponsor_id === sponsor.id && url.origin + url.pathname === sponsor.logo_url) previewSponsor.logo = url.href;
-  } catch { /* The sponsor name is shown instead. */ }
-  if (previewSponsor.id === sponsor.id) syncAdPreview();
 }
 function syncAdPreview() {
   if (editor?.kind !== 'creative') return;
   const copy = editorRead();
   for (const text of document.querySelectorAll('[data-ad-copy]')) {
     const value = copy[text.dataset.adCopy] || '';
-    text.textContent = value;
+    text.textContent = value + (value && text.dataset.adCopy === 'cta_text' ? ' \u2192' : '');
     text.hidden = !value.trim();
-    if (text.dataset.adCopy === 'cta_text') text.style.background = /^#[0-9a-f]{6}$/i.test(copy.button_color || '') ? copy.button_color : BUTTON_DEFAULT;
   }
-  loadPreviewSponsor(copy.campaign_id);
-  for (const card of document.querySelectorAll('[data-ad-sponsor]')) {
-    card.classList.toggle('no-card', previewSponsor.onWhite === false);
-    card.style.background = previewSponsor.onWhite === false ? '' : (previewSponsor.background || '#FFFFFF');
-    const rgb = parseInt((previewSponsor.background || '#FFFFFF').slice(1),16);
-    const dark = 0.299 * (rgb >> 16 & 255) + 0.587 * (rgb >> 8 & 255) + 0.114 * (rgb & 255) < 150;
-    card.style.color = previewSponsor.onWhite !== false && dark ? '#fff' : '';
-    if (previewSponsor.logo) {
-      if (card.querySelector('img')?.src !== previewSponsor.logo) {
-        const image = node('img'); image.src = previewSponsor.logo; image.alt = previewSponsor.name + ' logo'; image.referrerPolicy = 'no-referrer';
-        card.replaceChildren(image);
-      }
-    } else card.replaceChildren(node('span',previewSponsor.name || 'Sponsor logo'));
+  const format = copy.display_format === 'square' ? 'square' : 'fullscreen';
+  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('square-format', format === 'square');
+  // Rough colour preview (the apps' exact layout differs): background, text and button colours
+  const colour = key => HEX_COLOR.test(copy[key] || '') ? copy[key] : '';
+  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.style.background = colour('background_color');
+  for (const text of document.querySelectorAll('.ad-preview [data-ad-copy]')) {
+    const isButton = text.dataset.adCopy === 'cta_text';
+    text.style.color = isButton ? colour('button_text_color') : text.dataset.adCopy === 'disclaimer_text' ? '' : colour('text_color');
+    if (isButton) text.style.background = colour('button_color');
   }
-  for (const box of document.querySelectorAll('[data-ad-warning]')) {
-    box.hidden = !(copy.warning_title || copy.warning_text);
-    box.children[0].textContent = copy.warning_title || ''; box.children[1].textContent = copy.warning_text || '';
-  }
-  for (const box of document.querySelectorAll('[data-ad-safety]')) {
-    box.hidden = !copy.safety_link_url && !copy.safety_link_text;
-    box.textContent = copy.safety_link_text || SAFETY_DEFAULT;
-  }
-  const mode = $('safety-mode')?.value || 'none';
-  for (const key of ['warning_title','warning_text']) { const field = document.querySelector('.safety-section .field-' + key); if (field) field.hidden = mode !== 'warning'; }
-  for (const key of ['safety_link_text','safety_link_url']) { const field = document.querySelector('.safety-section .field-' + key); if (field) field.hidden = mode !== 'safety'; }
-  const safetyText = document.querySelector('.safety-section .field-safety_link_text input'); if (safetyText) safetyText.placeholder = SAFETY_DEFAULT;
-  const type = copy.media_type, used = type === 'image' ? ['image'] : type === 'video' ? ['video','poster'] : ['image','video','poster'];
-  const mute = document.querySelector('.media-section .field-video_muted_by_default'); if (mute) mute.hidden = type !== 'video';
-  for (const tab of document.querySelectorAll('.media-section .media-tabs button[data-slot]')) tab.hidden = !used.includes(tab.dataset.slot);
-  const panes = [...document.querySelectorAll('.media-section .upload-layout[data-slot]')];
-  if (panes.length && panes.every(pane => pane.hidden || !used.includes(pane.dataset.slot))) document.querySelector('.media-section .media-tabs button[data-slot="' + used[0] + '"]')?.click();
-  // The app shows square unless fullscreen is chosen.
-  const fullscreen = copy.display_format === 'fullscreen';
-  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('fullscreen-format', fullscreen);
 }
-// Square-format ads show pictures and videos in a fixed area about 5:4 (wider than tall); other shapes are trimmed.
-function squareNote(media, status) {
-  if (!status) return;
-  const check = () => {
-    const w = media.naturalWidth || media.videoWidth, h = media.naturalHeight || media.videoHeight;
-    const ratio = w / h;
-    if (w && h && (ratio < 1.15 || ratio > 1.4) && !status.textContent.includes('will be trimmed'))
-      status.textContent += ' This file is ' + w + ' × ' + h + ', so its edges will be trimmed to fit square-format ads. 1350 × 1080 (5:4) is recommended.';
-  };
-  media.addEventListener(media.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', check, {once:true});
-}
-function showLocalMedia(file, slot, player, status) {
+function showLocalMedia(file, slot, player) {
   if (localPreviewUrls[slot]) URL.revokeObjectURL(localPreviewUrls[slot]);
   const url = URL.createObjectURL(file); localPreviewUrls[slot] = url; player.replaceChildren();
   const media = node(slot === 'video' ? 'video' : 'img'); media.src = url;
   if (slot === 'video') { media.muted = true; media.autoplay = true; media.loop = true; media.playsInline = true; }
-  media.alt = file.name; squareNote(media, status); player.append(media);
+  media.alt = file.name; player.append(media);
 }
-const MEDIA_SLOTS = {image:'image_url', video:'video_url', poster:'video_poster_image_url'};
-// The creative's current published file for a slot (the live record first, then the draft's copy).
-function publishedLink(slot) {
-  const record = editor?.target_id && catalog?.creatives.find(row => row.id === editor.target_id);
-  return record?.[MEDIA_SLOTS[slot]] || editor?.fields?.[MEDIA_SLOTS[slot]] || null;
-}
-// Which file a slot uses right now, in plain words.
-function mediaSource(slot) {
-  if (pendingMedia[slot]) return 'New file chosen. Save draft to upload it.';
-  if (editor.fields.media_assets[slot]) return editor.target_id ? 'New uploaded file. It replaces the published file when you publish.' : 'Uploaded file attached to this draft.';
-  if (publishedLink(slot)) return 'Using the published file. Upload a new file to replace it.';
-  return 'No file yet. Upload one below.';
-}
-function uploadControls(box) {
-  box.append(node('p',editor.id ? 'Upload a file, then save the draft to attach it.' :
+function uploadControls() {
+  const box = disclosure('Private draft media','Image, video and video cover','3 uploads');
+  box.append(node('p',editor.id ? 'Upload a file, then save the draft to attach it. Existing uploaded files are kept; replacing an attachment does not delete files.' :
     'Choose your files now. Save draft will upload and attach them.','field-help'));
-  const tabs = node('nav',undefined,'media-tabs'); tabs.setAttribute('aria-label','Media files');
+  const tabs = node('nav',undefined,'media-tabs'); tabs.setAttribute('aria-label','Private media slots');
   const zone = node('div',undefined,'draft-list'), slots = [], buttons = []; box.append(tabs);
   for (const [slot,title] of [['image','Creative image'],['video','Creative video'],['poster','Video cover image']]) {
     const wrap = node('div',undefined,'upload-layout'), id = 'upload-' + slot;
-    wrap.hidden = slot !== 'image'; wrap.dataset.slot = slot; slots.push(wrap);
-    const tab = node('button',title); tab.type = 'button'; tab.setAttribute('aria-pressed',String(slot === 'image')); tab.dataset.slot = slot;
-    tab.onclick = () => { slots.forEach(pane => pane.hidden = pane !== wrap); buttons.forEach(button => button.setAttribute('aria-pressed',String(button === tab))); autoPreview(wrap); };
+    wrap.hidden = slot !== 'image'; slots.push(wrap);
+    const tab = node('button',title); tab.type = 'button'; tab.setAttribute('aria-pressed',String(slot === 'image'));
+    tab.onclick = () => { slots.forEach(pane => pane.hidden = pane !== wrap); buttons.forEach(button => button.setAttribute('aria-pressed',String(button === tab))); };
     buttons.push(tab); tabs.append(tab);
     const label = node('label',title); label.htmlFor = id;
     const file = node('input'); file.id = id; file.type = 'file'; file.accept = slot === 'video' ? 'video/mp4' : 'image/jpeg,image/png,image/webp';
     file.disabled = false;
-    const help = node('p',(slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB') + ' \u00b7 square-format ads: 1350 \u00d7 1080 (5:4) recommended','field-help');
-    const status = node('p',mediaSource(slot),'muted'); status.setAttribute('role','status');
+    const help = node('p',slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB','field-help');
+    const status = node('p',editor.fields.media_assets[slot] ? 'A private file is attached to this draft.' : 'No private file attached.','muted'); status.setAttribute('role','status');
     const progress = node('progress'); progress.max = 100; progress.value = 0; progress.hidden = true; progress.setAttribute('aria-label',title + ' upload progress');
-    const preview = node('button','Show in preview','secondary'); preview.type = 'button';
-    preview.hidden = !editor.fields.media_assets[slot] && !(editor.target_id && publishedLink(slot));
-    const removeSaved = node('button','Remove file','danger'); removeSaved.type = 'button'; removeSaved.hidden = !editor.fields.media_assets[slot];
+    const preview = node('button','Preview saved file','secondary'); preview.type = 'button'; preview.hidden = !editor.fields.media_assets[slot];
+    const removeSaved = node('button','Remove saved file','danger'); removeSaved.type = 'button'; removeSaved.hidden = !editor.fields.media_assets[slot];
     const {screen,media:player} = adPreviewScreen();
     const phone = node('div',undefined,'phone-frame ad-preview-frame'); phone.append(screen);
     const controls = node('div',undefined,'upload-controls'), devices = node('div',undefined,'media-tabs');
@@ -1981,12 +1617,7 @@ function uploadControls(box) {
       deviceButtons.push(button); devices.append(button);
     }
     file.onchange = () => {
-      if (editor.id) {
-        const chosen = file.files?.[0];
-        return uploadMedia(slot,file,status,progress).then(ok => {
-          if (ok && chosen) { removeSaved.hidden = false; showLocalMedia(chosen,slot,player,status); }
-        });
-      }
+      if (editor.id) return uploadMedia(slot,file,status,progress);
       const selectedFile = file.files?.[0];
       if (!selectedFile) return;
       const maximum = (slot === 'video' ? 50 : 10) * 1024 * 1024;
@@ -1999,66 +1630,14 @@ function uploadControls(box) {
       pendingMedia[slot] = selectedFile;
       dirty = true;
       status.textContent = selectedFile.name + ' selected. Save draft to upload and attach it.';
-      showLocalMedia(selectedFile,slot,player,status); syncAdPreview(); removeSaved.hidden = false;
+      showLocalMedia(selectedFile,slot,player); syncAdPreview();
     };
-    preview.onclick = () => editor.fields.media_assets[slot] ? previewMedia(slot,preview,status,player) : publishedDraftPreview(slot,preview,status,player);
-    wrap.autoPreview = () => { if (!preview.hidden && !player.children.length && !dirty && !draftBusy) preview.click(); };
-    removeSaved.onclick = () => removeMediaFile(slot,removeSaved,preview,status,player,file);
-    controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with the current file. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
+    preview.onclick = () => previewMedia(slot,preview,status,player);
+    removeSaved.onclick = () => removeSavedMedia(slot,removeSaved,preview,status,player);
+    controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with saved media. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
     wrap.append(controls,phone); zone.append(wrap);
   }
-  box.append(zone); syncAdPreview();
-  autoPreview(slots.find(pane => !pane.hidden));
-}
-function autoPreview(pane) { pane?.autoPreview?.(); }
-// Show the creative's current published file in the draft preview (no ad display is recorded).
-async function publishedDraftPreview(slot,button,status,player) {
-  const original = publishedLink(slot);
-  if (!editor?.target_id || !original || !user || draftBusy) return;
-  const current = editor, run = generation, uid = user.uid;
-  const active = () => editor === current && generation === run && user?.uid === uid;
-  button.disabled = true; status.textContent = 'Loading the published file\u2026';
-  try {
-    const data = (await requestPublishedPreview({creative_id:current.target_id,slot})).data, url = new URL(data?.url);
-    if (!active()) return;
-    if (data.environment !== config.environment || data.creative_id !== current.target_id || data.slot !== slot ||
-        data.is_preview !== true || data.display_recorded !== false || !safeUrl(url.href) ||
-        url.origin + url.pathname !== original || !url.searchParams.has('X-Goog-Signature')) throw Error('Invalid preview');
-    const media = node(slot === 'video' ? 'video' : 'img');
-    media.src = url.href; media.referrerPolicy = 'no-referrer';
-    if (slot === 'video') { media.controls = true; media.muted = true; media.playsInline = true; } else media.alt = 'Published creative media';
-    player.replaceChildren(media); status.textContent = mediaSource(slot);
-  } catch (error) {
-    if (active()) status.textContent = 'The published file could not be shown' + (error?.code ? ' (' + String(error.code).replace(/^functions\//,'') + ')' : '') + '. ' + mediaSource(slot);
-  } finally { if (active()) button.disabled = false; }
-}
-// Remove the file in a media slot, whatever state it's in: only chosen, uploaded but not saved, or saved.
-function removeMediaFile(slot,removeButton,preview,status,player,input) {
-  if (!editor || draftBusy) return;
-  const clearShown = () => {
-    if (localPreviewUrls[slot]) { URL.revokeObjectURL(localPreviewUrls[slot]); delete localPreviewUrls[slot]; }
-    player.replaceChildren(); if (input) input.value = '';
-    preview.hidden = !editor.fields.media_assets?.[slot] && !(editor.target_id && publishedLink(slot));
-    syncAdPreview();
-  };
-  if (pendingMedia[slot]) {
-    delete pendingMedia[slot]; clearShown();
-    removeButton.hidden = !editor.fields.media_assets?.[slot];
-    status.textContent = 'File removed. ' + mediaSource(slot);
-    return;
-  }
-  const assetId = editor.fields.media_assets?.[slot];
-  if (!assetId) { clearShown(); removeButton.hidden = true; return; }
-  if (savedMedia[slot] !== assetId) {
-    // Uploaded in this session but not saved to the draft yet: drop it here; the saved draft is unchanged.
-    if (savedMedia[slot]) editor.fields.media_assets[slot] = savedMedia[slot]; else delete editor.fields.media_assets[slot];
-    dirty = true; invalidateReview(); clearShown();
-    removeButton.hidden = !editor.fields.media_assets[slot];
-    status.textContent = savedMedia[slot] ? 'New upload removed. The previously saved file is still attached; tap Remove file again to remove it too.'
-      : 'Upload removed. ' + mediaSource(slot);
-    return;
-  }
-  return removeSavedMedia(slot,removeButton,preview,status,player);
+  box.append(zone); $('editor-fields').append(box); syncAdPreview();
 }
 async function removeSavedMedia(slot,removeButton,preview,status,player) {
   const assetId = editor?.fields?.media_assets?.[slot];
@@ -2072,14 +1651,12 @@ async function removeSavedMedia(slot,removeButton,preview,status,player) {
     if (!active()) return;
     const result = response.data;
     if (result.environment !== config.environment || !result.draft?.id || result.draft.id !== current.id) throw Error('Invalid removal response');
-    editor = structuredClone(result.draft); editor.fields.media_assets ||= {}; dirty = false; savedMedia = {...editor.fields.media_assets};
-    clearMediaPreview(); player.replaceChildren(); removeButton.hidden = true;
-    preview.hidden = !(editor.target_id && publishedLink(slot));
-    status.textContent = 'Uploaded file removed. ' + mediaSource(slot);
+    editor = structuredClone(result.draft); editor.fields.media_assets ||= {}; dirty = false;
+    clearMediaPreview(); player.replaceChildren(); preview.hidden = true; removeButton.hidden = true;
+    status.textContent = 'Saved file removed. Save a new file only if you want to attach one.';
     invalidateReview(); mediaLock(false);
   } catch (error) {
-    if (active()) status.textContent = 'The saved file could not be removed' +
-      (error?.message ? ': ' + String(error.message).replace(/^Firebase: /,'').slice(0,300) : '.') + ' Refresh the draft and try again.';
+    if (active()) status.textContent = 'The saved file could not be removed. Refresh the draft and try again.';
   } finally { if (active()) mediaLock(false); }
 }
 function mediaLock(busy) {
@@ -2149,7 +1726,7 @@ async function previewMedia(slot,button,status,player) {
     url.searchParams.set('draft_id',current.id); url.searchParams.set('slot',slot);
     const response = await fetch(url,{headers:{Authorization:'Bearer ' + token,'X-Firebase-AppCheck':attestation.token},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
     if (!active()) return;
-    if (!response.ok) throw Object.assign(Error('Preview unavailable'),{status:response.status});
+    if (!response.ok) throw Error('Preview unavailable');
     const blob = await response.blob(); if (!active()) return;
     const allowed = slot === 'video' ? ['video/mp4'] : ['image/jpeg','image/png','image/webp'];
     if (!allowed.includes(blob.type) || blob.size > (slot === 'video' ? 50 : 10)*1024*1024) throw Error('Invalid media');
@@ -2159,10 +1736,9 @@ async function previewMedia(slot,button,status,player) {
     const element = node(slot === 'video' ? 'video' : 'img'); element.src = previewUrl;
     element.dataset.draftPreview = '';
     if (slot === 'video') { element.controls = true; element.muted = true; element.playsInline = true; } else element.alt = 'Private creative preview';
-    player.replaceChildren(element); status.textContent = 'Private preview loaded. This does not serve an ad or record an impression.'; squareNote(element, status);
-  } catch (error) {
-    if (active()) status.textContent = 'Preview could not load (' + (error?.status ? 'server answered ' + error.status :
-      error?.message === 'Invalid media' ? 'unsupported file' : 'the preview service could not be reached') + '). Refresh the library and try again.';
+    player.replaceChildren(element); status.textContent = 'Private preview loaded. This does not serve an ad or record an impression.';
+  } catch {
+    if (active()) status.textContent = 'Preview could not load. Check your connection and staff access, then try again.';
   } finally { if (active()) mediaLock(false); }
 }
 
@@ -2377,17 +1953,12 @@ async function campaignPublish(confirmation = null, preparedTicket = null) {
     if (generation === run && user?.uid === uid && editor === current) { mediaLock(false); $('review-draft').disabled = false; }
   }
 }
-// Publish paused: save, check, confirm, then publish with Approved: No and Enabled: No.
-// Approval and delivery are separate actions in the record's detail panel.
-async function publishEditor() {
+// One user action retains each server-side save, validation, approval and delivery check.
+async function publishEditor(startDelivery = false) {
   if (workflowBusy || draftBusy || !editor || !user) return;
   if (!$('draft-form').reportValidity()) return;
   if (publishProgress?.uncertain) {
     $('draft-status').textContent = 'The last change could not be confirmed. Refresh the library and check the record before publishing again.';
-    return;
-  }
-  if (publishProgress?.published && !dirty) {
-    $('draft-status').textContent = 'These settings are already published. Approve them from the record’s detail panel.';
     return;
   }
   workflowBusy = true;
@@ -2404,49 +1975,72 @@ async function publishEditor() {
     if (!/^[0-9a-f]{64}$/.test(data.confirmation || '')) throw Error('The server could not confirm these settings.');
     return data.confirmation;
   };
+  const write = async (call, payload) => {
+    publishProgress.uncertain = true;
+    const data = receipt((await call(payload)).data);
+    return data;
+  };
   try {
     if (!publishProgress || dirty) {
       if (publishProgress?.published) throw Error('Settings were already published. Reopen the record to make further edits.');
       const saved = await saveEditorDraft();
       if (!saved || !active()) return;
-      publishProgress = {published:false, target:null, uncertain:false};
+      publishProgress = {published:false, approved:false, target:null, uncertain:false};
     }
     const current = editor;
     const payload = {draft_id:current.id, expected_revision:current.revision};
     const progress = publishProgress;
-    const create = current.kind === 'campaign' ? requestCampaignCreate : requestCreativeCreate;
-    const prepare = current.target_id ? (current.kind === 'campaign' ? prepareCampaignPublish : prepareCreativePublish) : create;
-    const publish = current.target_id ? (current.kind === 'campaign' ? publishCampaignDraft : publishCreativeDraft) : create;
-    // One server check: it validates the saved draft and issues the one-time confirmation code.
-    stage = 'Checking settings'; $('draft-status').textContent = stage + '…';
-    const prepared = receipt((await prepare(payload)).data);
-    const review = validateReview(prepared.review, current);
-    if (!review.checks_passed) {
-      $('draft-status').textContent = review.issues.filter(i => i.severity === 'error').map(i => i.message).join(' ');
-      return;
+    if (!progress.published) {
+      stage = 'Checking settings'; $('draft-status').textContent = stage + '…';
+      const review = validateReview(receipt((await fetchReview(payload)).data), current);
+      if (!review.checks_passed) {
+        $('draft-status').textContent = review.issues.filter(i => i.severity === 'error').map(i => i.message).join(' ');
+        return;
+      }
+      const values = current.fields;
+      const parent = current.kind === 'campaign'
+        ? catalog.sponsors.find(row => row.id === values.sponsor_id)
+        : catalog.campaigns.find(row => row.id === values.campaign_id);
+      const summary = [values.name, parent?.name || '',
+        'Dates: ' + (values.start_at || 'No start date') + ' — ' + (values.end_at || 'No end date'),
+        'Targeting: ' + [values.exam || parent?.exam, values.module || parent?.module, ...(values.platforms || [])].filter(Boolean).join(', '),
+        startDelivery ? 'Publish and enable this record? Delivery still depends on its sponsor, campaign, schedule and eligible ads.' : 'Publish and approve this record, keeping it paused?',
+        ...review.issues.filter(i => i.severity === 'warning').map(i => i.message)].filter(Boolean).join('\n\n');
+      if (!window.confirm(summary)) { $('draft-status').textContent = 'Draft saved. Publishing cancelled.'; return; }
+      const create = current.kind === 'campaign' ? requestCampaignCreate : requestCreativeCreate;
+      const prepare = current.target_id ? (current.kind === 'campaign' ? prepareCampaignPublish : prepareCreativePublish) : create;
+      const publish = current.target_id ? (current.kind === 'campaign' ? publishCampaignDraft : publishCreativeDraft) : create;
+      stage = 'Publishing settings'; $('draft-status').textContent = stage + '…';
+      const prepared = receipt((await prepare(payload)).data);
+      const checked = validateReview(prepared.review, current);
+      if (!checked.checks_passed) throw Error('Settings changed. Check the draft and try again.');
+      const target = current.target_id || prepared.new_target_id;
+      if (typeof target !== 'string' || !target.startsWith(current.kind + '-')) throw Error('Invalid record identifier.');
+      const result = await write(publish, {...payload, confirmation:token(prepared)});
+      if (result.target_id !== target || result.draft_id !== current.id || result.revision !== current.revision ||
+          (current.target_id ? result.settings_published !== true : result.created !== true)) throw Error('Publication could not be confirmed.');
+      progress.target = target; progress.published = true; progress.uncertain = false;
     }
-    const target = current.target_id || prepared.new_target_id;
-    if (typeof target !== 'string' || !target.startsWith(current.kind + '-')) throw Error('Invalid record identifier.');
-    const values = current.fields;
-    const parent = current.kind === 'campaign'
-      ? catalog.sponsors.find(row => row.id === values.sponsor_id)
-      : catalog.campaigns.find(row => row.id === values.campaign_id);
-    const summary = [values.name, parent?.name || '',
-      'Starts: ' + display('start_at', values.start_at) + '\nEnds: ' + display('end_at', values.end_at),
-      'Targeting: ' + [values.exam || parent?.exam, [values.module || parent?.module].flat().join(', '), ...(values.platforms || [])].filter(Boolean).join(', '),
-      'Publish these settings paused? The record will be Approved: No and Enabled: No until it is approved and delivery is started from its detail panel.',
-      ...review.issues.filter(i => i.severity === 'warning').map(i => i.message)].filter(Boolean).join('\n\n');
-    if (!window.confirm(summary)) { $('draft-status').textContent = 'Draft saved. Publishing cancelled.'; return; }
-    if (!active()) return;
-    stage = 'Publishing settings'; $('draft-status').textContent = stage + '…';
-    progress.uncertain = true;
-    const result = receipt((await publish({...payload, confirmation:token(prepared)})).data);
-    if (result.target_id !== target || result.draft_id !== current.id || result.revision !== current.revision ||
-        (current.target_id ? result.settings_published !== true : result.created !== true) ||
-        result.approved === true || result.enabled === true) throw Error('Publication could not be confirmed.');
-    progress.target = target; progress.published = true; progress.uncertain = false;
+    const approval = current.kind === 'campaign' ? requestCampaignApproval : requestCreativeApproval;
+    if (!progress.approved) {
+      stage = 'Approving settings'; $('draft-status').textContent = stage + '…';
+      const prepared = receipt((await approval({action:'prepare', target_id:progress.target})).data);
+      if (prepared.target_id !== progress.target) throw Error('Unexpected approval record.');
+      const result = await write(approval, {action:'approve', target_id:progress.target, confirmation:token(prepared)});
+      if (result.target_id !== progress.target || result.approved !== true || result.enabled !== false) throw Error('Approval could not be confirmed.');
+      progress.approved = true; progress.uncertain = false;
+    }
+    if (startDelivery) {
+      stage = 'Enabling delivery'; $('draft-status').textContent = stage + '…';
+      const activate = current.kind === 'campaign' ? requestCampaignResume : requestCreativeActivation;
+      const prepared = receipt((await activate({action:'prepare', target_id:progress.target})).data);
+      if (prepared.target_id !== progress.target) throw Error('Unexpected delivery record.');
+      const result = await write(activate, {action:current.kind === 'campaign' ? 'resume' : 'activate', target_id:progress.target, confirmation:token(prepared)});
+      if (result.target_id !== progress.target || result.enabled !== true || result.approved !== true) throw Error('Delivery status could not be confirmed.');
+      progress.uncertain = false;
+    }
     await load();
-    notice('Published paused. Approved: No. Enabled: No. Approve it from the record’s detail panel, then start delivery.');
+    notice(startDelivery ? 'Published and enabled. Delivery follows the saved schedule and eligibility rules.' : 'Published and approved. This record is paused.');
   } catch (error) {
     if (active()) $('draft-status').textContent = stage + ' could not finish. ' +
       (publishProgress?.published ? 'Settings are published. ' : '') +
@@ -2456,7 +2050,8 @@ async function publishEditor() {
     document.body.inert = false; workflowBusy = false;
   }
 }
-$('review-draft').onclick = () => publishEditor();
+$('review-draft').onclick = () => publishEditor(false);
+$('publish-start').onclick = () => publishEditor(true);
 
 function leaveEditor() {
   if (draftBusy || (dirty && !window.confirm('Discard unsaved draft changes and return to the library?'))) return false;
@@ -2473,13 +2068,6 @@ $('sponsor-create-close').textContent = 'Cancel';
 $('new-sponsor').onclick = openSponsorCreate;
 $('sponsor-create-form').onsubmit = event => { event.preventDefault(); createSponsor(); };
 $('sponsor-create-form').oninput = sponsorCreateInvalidate;
-$('sponsor-create-logo-white').addEventListener('change',() => { $('sponsor-create-bg-label').hidden = !$('sponsor-create-logo-white').checked; });
-$('sponsor-create-bg-picker').addEventListener('input',() => { $('sponsor-create-bg').value = $('sponsor-create-bg-picker').value.toUpperCase(); });
-$('sponsor-create-bg').addEventListener('input',() => { const v = $('sponsor-create-bg').value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) $('sponsor-create-bg-picker').value = v; });
-$('sponsor-create-logo').addEventListener('change',() => {
-  const file = $('sponsor-create-logo').files?.[0]; showLocalLogo(file,$('sponsor-create-logo-preview'));
-  if (file && logoProblem(file)) $('sponsor-create-status').textContent = logoProblem(file);
-});
 $('sponsor-create-form').onchange = sponsorCreateInvalidate;
 $('sponsor-create-close').onclick = () => {
   if (sponsorCreateBusy) return;
@@ -2487,6 +2075,9 @@ $('sponsor-create-close').onclick = () => {
 };
 $('new-campaign').onclick = () => openEditor({kind:'campaign',target_id:null,fields:{}});
 $('new-creative').onclick = () => openEditor({kind:'creative',target_id:null,fields:{}});
+$('guide-sponsor').onclick = () => { switchSection('sponsors'); openSponsorCreate(); };
+$('guide-campaign').onclick = () => { switchSection('campaigns'); $('new-campaign').click(); };
+$('guide-creative').onclick = () => { switchSection('creatives'); $('new-creative').click(); };
 $('tab-drafts').onclick = () => switchSection('drafts');
 $('reload-draft').onclick = () => {
   if (editor?.id && !draftBusy && (!dirty || window.confirm('Discard your unsaved changes and load the latest saved version?'))) readDraft(editor.id,$('reload-draft'));
@@ -2573,8 +2164,7 @@ function resetLink() {
 }
 function handleUser(value) {
   ++generation; user = value; clearLibrary(); $('sign-out').hidden = !user;
-  $('account').textContent = user?.email || 'Admin and ads-team access only';
-  $('account').dataset.initial = user?.email ? user.email[0].toUpperCase() : '';
+  $('account').textContent = user?.email ? 'Signed in: ' + user.email : 'Admin and ads-team access only';
   if (emailLink) {
     $('email-submit').textContent = 'Confirm email and sign in'; $('email-retry').hidden = false;
     $('email-help').textContent = 'Enter the email address that received this link to finish signing in.';
@@ -2611,20 +2201,20 @@ $('sign-out').onclick = async () => {
   try { await signOut(auth); } catch { notice('Sign-out could not finish. Close this tab to end this session.',true); }
 };
 $('refresh').onclick = load;
-$('sponsor-filter').onchange = () => { if (!catalog) return; selected = null; visibleCount = PAGE_SIZE; updateCampaigns(); render(); };
-$('campaign-filter').onchange = () => { selected = null; visibleCount = PAGE_SIZE; render(); };
+$('sponsor-filter').onchange = () => { if (!catalog) return; selected = null; updateCampaigns(); render(); };
+$('campaign-filter').onchange = () => { selected = null; render(); };
 function switchSection(type) {
-  section = type; archiveMode = false; selected = null; visibleCount = PAGE_SIZE; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'all'; render();
+  section = type; archiveMode = false; selected = null; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'all'; render();
 }
 function switchArchive(type = section === 'media' ? 'campaigns' : section) {
-  section = type; archiveMode = true; selected = null; visibleCount = PAGE_SIZE; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'archived'; render();
+  section = type; archiveMode = true; selected = null; detailTab = 'Overview'; $('library-search').value = ''; $('record-status').value = 'archived'; render();
 }
 for (const type of Object.keys(fields)) $('tab-' + type).onclick = () => switchSection(type);
 $('tab-media').onclick = () => switchSection('media');
 $('tab-archive').onclick = () => switchArchive();
-$('library-search').oninput = () => { selected = null; visibleCount = PAGE_SIZE; render(); };
-$('record-status').onchange = () => { selected = null; visibleCount = PAGE_SIZE; render(); };
-$('search-form').onsubmit = event => { event.preventDefault(); selected = null; visibleCount = PAGE_SIZE; render(); };
+$('library-search').oninput = () => { selected = null; render(); };
+$('record-status').onchange = () => { selected = null; render(); };
+$('search-form').onsubmit = event => { event.preventDefault(); selected = null; render(); };
 try { await setPersistence(auth,browserSessionPersistence); }
 catch { notice('Session storage is unavailable; continuing with the browser default sign-in session.',true); }
 onAuthStateChanged(auth,handleUser); ready = true; authControls(false);
