@@ -66,12 +66,13 @@ const labels = { name:'Name', sponsor_id:'Sponsor', campaign_id:'Campaign', enab
   background_color:'Background colour', text_color:'Text colour', button_color:'Button colour', button_text_color:'Button text colour',
   eyebrow_style:'"Supported by" text', headline_style:'Headline text', body_style:'Body text style', button_style:'Button text style',
   continue_style:'"Continue to quiz results" text', warning_title:'Warning title', warning_text:'Warning text',
-  safety_link_text:'Safety link text', safety_link_url:'Safety link address' };
+  safety_link_text:'Safety link text', safety_link_url:'Safety link address', text_alignment:'Text alignment' };
 // Ad look (all optional; empty = the app's standard look). Same names and checks as the ad server.
 const COLOR_KEYS = ['background_color','text_color','button_color','button_text_color'];
 const STYLE_KEYS = ['eyebrow_style','headline_style','body_style','button_style','continue_style'];
 const SAFETY_KEYS = ['warning_title','warning_text','safety_link_text','safety_link_url'];
-const DESIGN_KEYS = [...COLOR_KEYS, ...STYLE_KEYS, ...SAFETY_KEYS];
+const ALIGNMENTS = [['left','Left'],['center','Centre'],['right','Right']];
+const DESIGN_KEYS = [...COLOR_KEYS, ...STYLE_KEYS, 'text_alignment', ...SAFETY_KEYS];
 const TEXT_SIZES = [['small','Small'],['medium','Medium'],['large','Large']];
 const TEXT_WEIGHTS = [['regular','Regular'],['medium','Medium'],['semibold','Semibold'],['bold','Bold']];
 const TEXT_STYLES = TEXT_SIZES.flatMap(([size,sizeName]) => TEXT_WEIGHTS.map(([weight,weightName]) => [size + '_' + weight, sizeName + ' \u00b7 ' + weightName]));
@@ -220,6 +221,7 @@ function display(key, value) {
   if (key === 'display_format') return value === 'fullscreen' ? 'Fullscreen' : 'Square';
   if (value == null) return DESIGN_KEYS.includes(key) ? 'Standard' : 'Not set';
   if (STYLE_KEYS.includes(key)) return (TEXT_STYLES.find(([option]) => option === value) || [value,value])[1];
+  if (key === 'text_alignment') return (ALIGNMENTS.find(([option]) => option === value) || [value,value])[1];
   if (['start_at','end_at'].includes(key)) {
     const when = new Date(value);
     return Number.isFinite(when.getTime()) ? localTime(value) : 'Invalid stored date';
@@ -249,7 +251,7 @@ function detail(row) {
     ['Schedule',['start_at','end_at']],['Targeting',['platforms']],
     ['Content',['eyebrow_text','headline','body_text','cta_text','click_url','disclaimer_text']],
     ['Media',['display_format','media_type','image_url','video_url','video_poster_image_url','video_muted_by_default']],
-    ['Design',[...COLOR_KEYS, ...STYLE_KEYS]],
+    ['Design',[...COLOR_KEYS, ...STYLE_KEYS, 'text_alignment']],
     ['Safety',SAFETY_KEYS]
   ] : [['Overview',fields[section]]];
   if (!groups.some(([title]) => title === detailTab)) detailTab = 'Overview';
@@ -1418,6 +1420,12 @@ function editField(parent, key, value, choices = null) {
     clear.onclick = () => { code.value = ''; check(); dirty = true; invalidateReview(); syncAdPreview(); };
     control.append(picker,code,clear); check();
     read = () => code.value === '' ? null : code.value.toUpperCase();
+  } else if (key === 'text_alignment') {
+    control = node('select'); control.append(new Option('Standard (centre)',''));
+    for (const [option,text] of ALIGNMENTS) control.append(new Option(text,option));
+    if (value != null && !ALIGNMENTS.some(([option]) => option === value)) control.append(new Option(String(value) + ' (not recognised)',String(value)));
+    control.value = value ?? '';
+    read = () => control.value === '' ? null : control.value;
   } else if (STYLE_KEYS.includes(key)) {
     control = node('select'); control.append(new Option('Standard',''));
     for (const [option,text] of TEXT_STYLES) control.append(new Option(text,option));
@@ -1512,7 +1520,7 @@ function openEditor(draft) {
     for (const [title,subtitle,keys] of [
       ['Copy','Headline, body, button and link',['eyebrow_text','headline','body_text','disclaimer_text','cta_text','click_url']],
       ['Media links','Format, type, links and mute setting',['display_format','media_type','video_muted_by_default','image_url','video_url','video_poster_image_url']],
-      ['Design','Colours and text styles (optional)',[...COLOR_KEYS, ...STYLE_KEYS]],
+      ['Design','Colours, text styles and alignment (optional)',[...COLOR_KEYS, ...STYLE_KEYS, 'text_alignment']],
       ['Safety information','Boxed warning or safety link (optional)',SAFETY_KEYS]
     ]) {
       const panel = disclosure(title,subtitle,keys.length + ' fields');
@@ -1585,7 +1593,9 @@ function syncAdPreview() {
   const sponsor = catalog?.sponsors?.find(row => row.id === campaign?.sponsor_id);
   const hasWarning = !!(copy.warning_title || copy.warning_text);
   const hasLink = !hasWarning && !!(copy.safety_link_text && copy.safety_link_url);
+  const align = ALIGNMENTS.some(([option]) => option === copy.text_alignment) ? copy.text_alignment : 'center';
   for (const screen of document.querySelectorAll('.ad-preview-screen')) {
+    screen.dataset.align = align;
     screen.classList.toggle('fullscreen-format', fullscreen);
     screen.classList.remove('square-format');
     screen.style.background = background; screen.style.color = text;
