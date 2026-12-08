@@ -1635,6 +1635,7 @@ function uploadControls() {
     'Choose your files now. Save draft will upload and attach them.','field-help'));
   const tabs = node('nav',undefined,'media-tabs'); tabs.setAttribute('aria-label','Private media slots');
   const zone = node('div',undefined,'draft-list'), slots = [], buttons = []; box.append(tabs);
+  const autoTargets = {};
   for (const [slot,title] of [['image','Creative image'],['video','Creative video'],['poster','Video cover image']]) {
     const wrap = node('div',undefined,'upload-layout'), id = 'upload-' + slot;
     wrap.hidden = slot !== 'image'; slots.push(wrap);
@@ -1675,11 +1676,52 @@ function uploadControls() {
       showLocalMedia(selectedFile,slot,player); syncAdPreview();
     };
     preview.onclick = () => previewMedia(slot,preview,status,player);
+    autoTargets[slot] = {tab,preview,status,player};
     removeSaved.onclick = () => removeSavedMedia(slot,removeSaved,preview,status,player);
     controls.append(label,file,help,status,progress,preview,removeSaved,node('p','Preview frame','field-help'),devices,node('p','Draft text with saved media. The button is inactive and the 5 is a static sample. Native app layout may differ.','field-help'));
     wrap.append(controls,phone); zone.append(wrap);
   }
   box.append(zone); $('editor-fields').append(box); syncAdPreview();
+  autoShowMedia(autoTargets);
+}
+// Show the creative's picture or video in the phone preview as soon as the editor opens:
+// a private file attached to the draft, the published record's private file (temporary link),
+// or an ordinary https link. Video ads open on the video tab. Nothing is served or counted.
+async function autoShowMedia(targets) {
+  const current = editor, run = generation, uid = user?.uid;
+  const active = () => editor === current && generation === run && user?.uid === uid && !dirty;
+  if (!current || current.kind !== 'creative') return;
+  const slot = current.fields.media_type === 'video' ? 'video' : 'image';
+  const target = targets[slot]; if (!target) return;
+  if (slot === 'video') target.tab.onclick();
+  if (current.fields.media_assets?.[slot] && current.id) return previewMedia(slot,target.preview,target.status,target.player);
+  const field = slot === 'video' ? 'video_url' : 'image_url', link = current.fields[field];
+  if (!link || !safeUrl(link)) return;
+  let src = link;
+  try {
+    if (config.publishedMediaPrefix && link.startsWith(config.publishedMediaPrefix)) {
+      // A private published file: only the published record's own file can get a temporary staff link
+      const record = current.target_id && catalog?.creatives?.find(row => row.id === current.target_id);
+      if (!record || record[field] !== link) { if (active()) target.status.textContent = 'Save and publish to preview this private file.'; return; }
+      target.status.textContent = 'Loading the published file\u2026';
+      const response = await requestPublishedPreview({creative_id:record.id,slot});
+      if (!active()) return;
+      const data = response.data, url = new URL(data?.url);
+      if (data.environment !== config.environment || data.creative_id !== record.id || data.slot !== slot ||
+          data.is_preview !== true || data.display_recorded !== false || !safeUrl(url.href) ||
+          url.origin + url.pathname !== link || !url.searchParams.has('X-Goog-Signature')) throw Error('Invalid preview');
+      src = url.href;
+    }
+    if (!active() || target.player.childElementCount) return;
+    const media = node(slot === 'video' ? 'video' : 'img'); media.src = src; media.referrerPolicy = 'no-referrer';
+    if (slot === 'video') { media.muted = true; media.autoplay = true; media.loop = true; media.playsInline = true; }
+    else media.alt = 'Creative media preview';
+    media.onerror = () => { if (active()) target.status.textContent = 'The media link could not load in the preview.'; };
+    target.player.replaceChildren(media);
+    target.status.textContent = 'Showing the creative\u2019s current media. Preview only; nothing is served or counted.';
+  } catch {
+    if (active()) target.status.textContent = 'The current media could not load in the preview. Try Preview saved file, or refresh.';
+  }
 }
 async function removeSavedMedia(slot,removeButton,preview,status,player) {
   const assetId = editor?.fields?.media_assets?.[slot];
