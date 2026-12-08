@@ -1546,38 +1546,70 @@ function disclosure(title,subtitle,count) {
   heading.append(node('strong',title),node('span',subtitle,'field-help'));
   summary.append(heading,node('span',count,'disclosure-count')); box.append(summary); return box;
 }
+// Phone preview that mirrors the apps: "Square" = card design, "Fullscreen" = media fills the screen
+// with glass boxes. Sizes follow the apps' Small/Medium/Large text styles (approximate).
 function adPreviewScreen() {
   const screen = node('div',undefined,'phone-screen ad-preview-screen');
   const ad = node('div',undefined,'ad-preview');
-  ad.append(node('span','5','ad-preview-counter'));
-  for (const [field,tag] of [['eyebrow_text','p'],['headline','h3']]) {
-    const text = node(tag,undefined,'ad-preview-' + field); text.dataset.adCopy = field; ad.append(text);
-  }
+  const top = node('div',undefined,'ad-preview-top ad-preview-box');
+  const eyebrow = node('p','Supported by','ad-preview-eyebrow'); eyebrow.dataset.adStyle = 'eyebrow';
+  top.append(eyebrow, node('div',undefined,'ad-preview-logo'));
   const media = node('div',undefined,'ad-preview-media');
   media.setAttribute('aria-label','Saved creative media');
-  ad.append(media);
-  for (const field of ['body_text','cta_text','disclaimer_text']) {
-    const text = node('p',undefined,'ad-preview-' + field); text.dataset.adCopy = field; ad.append(text);
+  const bottom = node('div',undefined,'ad-preview-bottom ad-preview-box');
+  for (const [field,tag,style] of [['headline','h3','headline'],['body_text','p','body'],['cta_text','p','button']]) {
+    const text = node(tag,undefined,'ad-preview-' + field); text.dataset.adCopy = field; text.dataset.adStyle = style; bottom.append(text);
   }
-  screen.append(ad); return {screen,media};
+  const next = node('p','Continue to quiz results in 5','ad-preview-continue'); next.dataset.adStyle = 'continue';
+  bottom.append(next, node('div',undefined,'ad-preview-safety'));
+  ad.append(top, media, bottom); screen.append(ad); return {screen,media};
+}
+const PREVIEW_SIZES = { eyebrow:[12,14,16], headline:[16,18,22], body:[13,15,17], button:[13,15,17], continue:[12,14,16] };
+const PREVIEW_DEFAULTS = { eyebrow:'medium_semibold', headline:'medium_bold', body:'medium_regular', button:'medium_semibold', continue:'medium_semibold' };
+const PREVIEW_WEIGHTS = { regular:400, medium:500, semibold:600, bold:700 };
+function previewIsDark(hex) {
+  const n = parseInt(hex.slice(1),16);
+  return (0.299*((n>>16)&255) + 0.587*((n>>8)&255) + 0.114*(n&255)) < 150;
 }
 function syncAdPreview() {
   if (editor?.kind !== 'creative') return;
   const copy = editorRead();
-  for (const text of document.querySelectorAll('[data-ad-copy]')) {
-    const value = copy[text.dataset.adCopy] || '';
-    text.textContent = value + (value && text.dataset.adCopy === 'cta_text' ? ' \u2192' : '');
-    text.hidden = !value.trim();
-  }
-  const format = copy.display_format === 'square' ? 'square' : 'fullscreen';
-  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.classList.toggle('square-format', format === 'square');
-  // Rough colour preview (the apps' exact layout differs): background, text and button colours
-  const colour = key => HEX_COLOR.test(copy[key] || '') ? copy[key] : '';
-  for (const screen of document.querySelectorAll('.ad-preview-screen')) screen.style.background = colour('background_color');
-  for (const text of document.querySelectorAll('.ad-preview [data-ad-copy]')) {
-    const isButton = text.dataset.adCopy === 'cta_text';
-    text.style.color = isButton ? colour('button_text_color') : text.dataset.adCopy === 'disclaimer_text' ? '' : colour('text_color');
-    if (isButton) text.style.background = colour('button_color');
+  const fullscreen = copy.display_format === 'fullscreen';
+  const colour = key => HEX_COLOR.test(copy[key] || '') ? copy[key] : null;
+  // Same defaults as the apps
+  const background = fullscreen ? '#1B2942' : (colour('background_color') || '#1B2942');
+  const text = colour('text_color') || (fullscreen || previewIsDark(background) ? '#FFFFFF' : '#1B2942');
+  const button = colour('button_color') || (fullscreen ? '#FFFFFF' : previewIsDark(background) ? '#2C426A' : '#1B2942');
+  const buttonText = colour('button_text_color') || (previewIsDark(button) ? '#FFFFFF' : '#1B2942');
+  const campaign = catalog?.campaigns?.find(row => row.id === copy.campaign_id);
+  const sponsor = catalog?.sponsors?.find(row => row.id === campaign?.sponsor_id);
+  const hasWarning = !!(copy.warning_title || copy.warning_text);
+  const hasLink = !hasWarning && !!(copy.safety_link_text && copy.safety_link_url);
+  for (const screen of document.querySelectorAll('.ad-preview-screen')) {
+    screen.classList.toggle('fullscreen-format', fullscreen);
+    screen.classList.remove('square-format');
+    screen.style.background = background; screen.style.color = text;
+    for (const field of screen.querySelectorAll('[data-ad-copy]')) {
+      const value = (copy[field.dataset.adCopy] || '').trim();
+      field.textContent = value; field.hidden = !value;
+    }
+    for (const field of screen.querySelectorAll('[data-ad-style]')) {
+      const kind = field.dataset.adStyle;
+      const key = kind === 'continue' ? 'continue_style' : kind + '_style';
+      const [size, weight] = (TEXT_STYLES.some(([option]) => option === copy[key]) ? copy[key] : PREVIEW_DEFAULTS[kind]).split('_');
+      // App points on a ~390-point-wide phone, as a share of the preview width
+      field.style.fontSize = (PREVIEW_SIZES[kind][['small','medium','large'].indexOf(size)] / 3.9) + 'cqw';
+      field.style.fontWeight = PREVIEW_WEIGHTS[weight];
+    }
+    const cta = screen.querySelector('.ad-preview-cta_text');
+    cta.style.background = button; cta.style.color = buttonText;
+    const logo = screen.querySelector('.ad-preview-logo');
+    logo.textContent = sponsor?.name || 'Sponsor logo';
+    const safety = screen.querySelector('.ad-preview-safety');
+    safety.replaceChildren(); safety.hidden = !(hasWarning || hasLink);
+    if (hasWarning) safety.append(node('strong',copy.warning_title || ''), node('span',copy.warning_text || ''));
+    else if (hasLink) safety.append(node('span',copy.safety_link_text));
+    safety.classList.toggle('is-link', hasLink);
   }
 }
 function showLocalMedia(file, slot, player) {
