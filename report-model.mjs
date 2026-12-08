@@ -47,15 +47,16 @@ export function validateReport(data, request, environment = 'test') {
     const key = JSON.stringify([row.campaign_id, row.creative_id, row.platform]);
     if (seen.has(key)) throw new Error('Repeated summary in report.');
     seen.add(key);
-    // Safety-information taps are newer; older reports leave them out (counted as 0).
+    // Safety-information taps and video starts are newer; older reports leave them out (counted as 0).
     const safetyClicks = row.safety_clicks ?? 0;
-    for (const value of [row.displays, row.clicks, row.continues, safetyClicks]) {
+    const videoStarts = row.video_starts ?? 0;
+    for (const value of [row.displays, row.clicks, row.continues, safetyClicks, videoStarts]) {
       if (!Number.isSafeInteger(value) || value < 0) throw new Error('Unreadable report.');
     }
     return { campaign_id: row.campaign_id, creative_id: row.creative_id,
       campaign_name: row.campaign_name, creative_name: row.creative_name,
       platform: row.platform, displays: row.displays, clicks: row.clicks, continues: row.continues,
-      safety_clicks: safetyClicks };
+      safety_clicks: safetyClicks, video_starts: videoStarts };
   });
   // Breakdowns come back only when the request asks for them (campaign, creative and exam filters).
   if (!('campaign' in request)) return { ...data, rows, scope: headingScope };
@@ -68,6 +69,8 @@ export function validateReport(data, request, environment = 'test') {
 // ── Breakdowns: exam, module, day, hour, weekday, and delivered vs. booked share ──
 const BREAKDOWN_FILTERS = ['campaign', 'creative', 'exam'];
 const COUNT_KEYS = ['displays', 'clicks', 'continues', 'safety_clicks'];
+// Newer count: older reports leave it out, so it's optional (treated as 0)
+const OPTIONAL_COUNT_KEYS = ['video_starts'];
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /** Campaign, creative and exam filters to send with a report request. */
@@ -88,12 +91,14 @@ const isRate = (value, max = 100) => value === null ||
 function counts(row) {
   if (!row || typeof row !== 'object') throw new Error('Unreadable breakdown.');
   for (const key of COUNT_KEYS) if (!isCount(row[key])) throw new Error('Unreadable breakdown.');
+  for (const key of OPTIONAL_COUNT_KEYS) if (key in row && !isCount(row[key])) throw new Error('Unreadable breakdown.');
   // A click is counted when it happens, so near midnight (or the top of an hour) a click can land in
   // the next period from its display; rates can then briefly pass 100%.
   if (!isRate(row.click_rate, 10000) || !isRate(row.continue_rate, 10000) || !Array.isArray(row.hidden) ||
-      !row.hidden.every(key => COUNT_KEYS.includes(key))) throw new Error('Unreadable breakdown.');
+      !row.hidden.every(key => COUNT_KEYS.includes(key) || OPTIONAL_COUNT_KEYS.includes(key))) throw new Error('Unreadable breakdown.');
   return { displays: row.displays, clicks: row.clicks, continues: row.continues,
-    safety_clicks: row.safety_clicks, click_rate: row.click_rate, continue_rate: row.continue_rate,
+    safety_clicks: row.safety_clicks, video_starts: 'video_starts' in row ? row.video_starts : 0,
+    click_rate: row.click_rate, continue_rate: row.continue_rate,
     hidden: [...row.hidden] };
 }
 
@@ -156,8 +161,9 @@ export const formatRate = value => value === null ? '—' : value.toFixed(1) + '
 export function total(rows) {
   const result = rows.reduce((sum, row) => ({ displays: sum.displays + row.displays,
     clicks: sum.clicks + row.clicks, continues: sum.continues + row.continues,
-    safety_clicks: sum.safety_clicks + (row.safety_clicks ?? 0) }),
-    { displays: 0, clicks: 0, continues: 0, safety_clicks: 0 });
+    safety_clicks: sum.safety_clicks + (row.safety_clicks ?? 0),
+    video_starts: sum.video_starts + (row.video_starts ?? 0) }),
+    { displays: 0, clicks: 0, continues: 0, safety_clicks: 0, video_starts: 0 });
   if (!Object.values(result).every(Number.isSafeInteger)) throw new Error('Report is too large.');
   return result;
 }
