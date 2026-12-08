@@ -1645,7 +1645,10 @@ function uploadControls() {
     const label = node('label',title); label.htmlFor = id;
     const file = node('input'); file.id = id; file.type = 'file'; file.accept = slot === 'video' ? 'video/mp4' : 'image/jpeg,image/png,image/webp';
     file.disabled = false;
-    const help = node('p',slot === 'video' ? 'MP4 \u00b7 up to 50 MB' : 'JPEG, PNG, WebP \u00b7 up to 10 MB','field-help');
+    const help = node('p',slot === 'video'
+      ? 'MP4 \u00b7 up to 50 MB. Recommended: 15 seconds or less, 720p, under 8 MB, saved with \u201cfast start\u201d so it begins playing quickly. Always add a video cover: it shows while the video loads.'
+      : slot === 'poster' ? 'JPEG, PNG, WebP \u00b7 up to 10 MB. Shown while the video loads, so use the video\u2019s opening frame.'
+      : 'JPEG, PNG, WebP \u00b7 up to 10 MB','field-help');
     const status = node('p',editor.fields.media_assets[slot] ? 'A private file is attached to this draft.' : 'No private file attached.','muted'); status.setAttribute('role','status');
     const progress = node('progress'); progress.max = 100; progress.value = 0; progress.hidden = true; progress.setAttribute('aria-label',title + ' upload progress');
     const preview = node('button','Preview saved file','secondary'); preview.type = 'button'; preview.hidden = !editor.fields.media_assets[slot];
