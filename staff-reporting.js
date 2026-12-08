@@ -6,7 +6,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gst
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { reportingConfig as config } from './reporting-config.js';
 import { dateRange, validateReport, total, clickRate, selectRows, creativeOptions,
-  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName, examLabel, moduleLabel } from './report-model.mjs?v=8';
+  breakdownRequest, formatCount, formatRate, viewerTimeZone, timeZoneName, examLabel, moduleLabel } from './report-model.mjs?v=9';
 
 const $ = id => document.getElementById(id);
 const heading = document.querySelector('.identity h1');
@@ -135,11 +135,12 @@ function render() {
   const sums = total(rows);
   $('cards').replaceChildren();
   for (const [label, count, help] of [
-    ['Ad Displays', sums.displays.toLocaleString(), 'Number of times an ad was shown to a user'],
-    ['Ad Clicks', sums.clicks.toLocaleString(), 'At most one click per displayed ad'],
+    ['Placement Views', sums.displays.toLocaleString(), 'Times the sponsor\u2019s image, video cover or video appeared on screen'],
+    ['Video Starts', sums.video_starts.toLocaleString(), 'Times a sponsor video actually began playing on screen'],
+    ['Ad Clicks', sums.clicks.toLocaleString(), 'At most one click per placement view'],
     ['Continued Learning', sums.continues.toLocaleString(), 'Number of Keep Learning taps'],
     ['Safety Info Taps', sums.safety_clicks.toLocaleString(), 'Taps on the Safety Information button'],
-    ['Click Rate', clickRate(sums), 'Ad clicks divided by ad displays']]) {
+    ['Click Rate', clickRate(sums), 'Ad clicks divided by placement views']]) {
     const card = document.createElement('article'); card.className = 'card';
     const title = document.createElement('h2'); title.textContent = label;
     const number = document.createElement('div'); number.className = 'number'; number.textContent = count;
@@ -202,7 +203,7 @@ function drawBars(id, items, labelOf, minimum, showLabel = () => true) {
   items.forEach(item => {
     const bar = document.createElement('div'); bar.className = 'bar';
     const value = formatCount(item.displays, minimum);
-    bar.title = `${labelOf(item, true)}: ${value} ad display${item.displays === 1 ? '' : 's'}`;
+    bar.title = `${labelOf(item, true)}: ${value} placement view${item.displays === 1 ? '' : 's'}`;
     if (roomForValues) {
       const text = document.createElement('span'); text.className = 'bar-value'; text.textContent = value; bar.append(text);
     }
@@ -230,12 +231,12 @@ function renderBreakdowns(b) {
     cell(tr, formatCount(item.selections, minimum), true, item.selections === null);
     if (!isSponsor) cell(tr, formatCount(item.requests, minimum), true, item.requests === null);
   }, 'No ads picked for these filters yet. Delivery is counted from the date this feature was turned on.');
-  const columns = [['Displays', true], ['Clicks', true], ['Click rate', true], ['Continue rate', true]];
+  const columns = [['Placement views', true], ['Clicks', true], ['Click rate', true], ['Continue rate', true]];
   fillTable('exam-table', [['Exam'], ...columns], b.by_exam,
-    (tr, item) => { cell(tr, examLabel(item.exam)); countCells(tr, item, minimum); }, 'No ad displays for these filters.');
+    (tr, item) => { cell(tr, examLabel(item.exam)); countCells(tr, item, minimum); }, 'No placement views for these filters.');
   fillTable('module-table', [['Module'], ...columns], b.by_module,
     (tr, item) => { cell(tr, b.by_exam.length > 1 ? `${examLabel(item.exam)} · ${moduleLabel(item.module)}` : moduleLabel(item.module)); countCells(tr, item, minimum); },
-    'No ad displays for these filters.');
+    'No placement views for these filters.');
   const shortDay = (item, full) => {
     const d = new Date(item.date + 'T00:00:00Z');
     return full ? d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
